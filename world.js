@@ -565,7 +565,10 @@ function daylightIn(cave, along) {
 /** A shape that is put together point by point. Every point knows how much daylight and how much
     colored light of the crystals reaches it. */
 class CaveShape {
-  constructor() {
+  /** rock and floor: the colors of the walls and the floor. */
+  constructor({ rock, floor }) {
+    this.rock = rock;
+    this.floor = floor;
     this.places = [];
     this.colors = [];
     this.lights = [];
@@ -655,8 +658,8 @@ function ringsOfCave(cave) {
   return rings;
 }
 
-const CAVE_ROCK = new THREE.Color('#84778e');
-const CAVE_FLOOR = new THREE.Color('#94806a');
+const CAVE_COLORS = { rock: new THREE.Color('#84778e'), floor: new THREE.Color('#94806a') };
+const TOMB_COLORS = { rock: new THREE.Color('#b99a68'), floor: new THREE.Color('#a48a5e') };
 
 /** How far the wall of a cave stands out or back at a place, as a factor for its distance from
     the middle. */
@@ -668,6 +671,9 @@ function caveWall(x, y, z) {
 /** The same for a ring, at an angle from 0 at the floor on one side over the roof to PI at the
     floor on the other side. */
 function roughnessOf(ring, angle) {
+  if (ring.isHewn) {
+    return 0.96;                                               // the smooth walls of the tomb
+  }
   const side = -Math.cos(angle) * ring.width;
   const up = Math.sin(angle) * ring.roof;
   const rough = caveWall(ring.x + ring.sideX * side, ring.floor + up, ring.z + ring.sideZ * side);
@@ -691,7 +697,7 @@ function addDripstone(shape, [x, y, z], radius, length, light) {
       const angle = (side / SIDES) * Math.PI * 2;
       const out = radius * wide * (0.8 + 0.4 * hash(side, Math.round(x * 10), 8));
       shape.addPoint(x + Math.cos(angle) * out, y + part * length, z + Math.sin(angle) * out,
-        CAVE_ROCK, 1.05 + 0.35 * part, light);
+        shape.rock, 1.05 + 0.35 * part, light);
     }
   }
   for (let row = 0; row < 4; row += 1) {
@@ -736,13 +742,14 @@ function addDripstones(shape, rings, random, solid) {
 function buildCave(cave, random, solid) {
   const rings = ringsOfCave(cave);
   cave.rings = rings;                     // for wallShare()
-  const shape = new CaveShape();
+  const shape = new CaveShape(cave.isTomb ? TOMB_COLORS : CAVE_COLORS);
   for (const ring of rings) {
+    ring.isHewn = cave.isTomb === true;
     ring.rough = [];
     for (let k = 0; k <= CAVE_SIDES; k += 1) {
       ring.rough.push(roughnessOf(ring, Math.PI * (k / CAVE_SIDES)));
       const [x, y, z] = onCaveWall(ring, Math.PI * (k / CAVE_SIDES));
-      shape.addPoint(x, y, z, CAVE_ROCK, 0.7 + 0.6 * spaceNoise(x * 0.5, y * 0.5, z * 0.5, 9),
+      shape.addPoint(x, y, z, shape.rock, 0.7 + 0.6 * spaceNoise(x * 0.5, y * 0.5, z * 0.5, 9),
         ring.light);
     }
   }
@@ -757,7 +764,9 @@ function buildCave(cave, random, solid) {
     closeCave(shape, rings);
   }
   addCaveFloor(shape, rings, cave.isOpenAtEnd);
-  addDripstones(shape, rings, random, solid);
+  if (!cave.isTomb) {
+    addDripstones(shape, rings, random, solid);
+  }
   return shape.finish();
 }
 
@@ -786,7 +795,7 @@ function addCaveFloor(shape, tunnelRings, isOpenAtEnd) {
       const x = ring.x + ring.sideX * across;
       const z = ring.z + ring.sideZ * across;
       const brightness = (isEdge ? 0.6 : 0.85) + 0.3 * spaceNoise(x * 0.4, 0, z * 0.4, 4);
-      shape.addPoint(x, ring.floor + 0.02, z, CAVE_FLOOR, brightness, ring.light);
+      shape.addPoint(x, ring.floor + 0.02, z, shape.floor, brightness, ring.light);
     }
   }
   const across = PLACES.length;
@@ -814,7 +823,7 @@ function closeCave(shape, rings) {
   const inZ = -last.sideX;
   const placeAt = (side, up, back) => [last.x + last.sideX * side + inX * back, last.floor + up,
     last.z + last.sideZ * side + inZ * back];
-  const addFloorPoint = (side, back) => shape.addPoint(...placeAt(side, 0.02, back), CAVE_FLOOR,
+  const addFloorPoint = (side, back) => shape.addPoint(...placeAt(side, 0.02, back), shape.floor,
     0.7, last.light);
   let before = (rings.length - 1) * (CAVE_SIDES + 1);
   let floorBefore = [addFloorPoint(-last.width * last.rough[0] * UNDER_WALL, 0),
@@ -828,7 +837,7 @@ function closeCave(shape, rings) {
       const up = Math.sin(angle) * last.roof * lerp(1, 0.35, row / DOME_ROWS)
         * Math.cos(turn * 0.8);
       const [x, y, z] = placeAt(side, up, depthOfDome(last, row, k));
-      shape.addPoint(x, y, z, CAVE_ROCK, 0.7 + 0.6 * spaceNoise(x * 0.5, up * 0.5, z * 0.5, 9),
+      shape.addPoint(x, y, z, shape.rock, 0.7 + 0.6 * spaceNoise(x * 0.5, up * 0.5, z * 0.5, 9),
         last.light);
     }
     for (let k = 0; k < CAVE_SIDES; k += 1) {
@@ -992,6 +1001,7 @@ function buildSky(fog) {
       sun: { value: new THREE.Vector3(0.4, 0.75, 0.3).normalize() },
       moon: { value: new THREE.Vector3(-0.45, 0.6, -0.55).normalize() },
       grey: { value: 0 },
+      haze: { value: 0 },                         // 1: nothing is seen of it, see storms.js
       flash: { value: 0 },
       night: { value: 0 },
       drift: { value: 0 },
@@ -1010,6 +1020,7 @@ function buildSky(fog) {
       uniform vec3 sun;
       uniform vec3 moon;
       uniform float grey;
+      uniform float haze;
       uniform float flash;
       uniform float night;
       varying vec3 direction;
@@ -1036,7 +1047,7 @@ function buildSky(fog) {
         color += night * clear * star * smoothstep(0.0, 0.2, direction.y) * vec3(0.85);
         color = addClouds(color, normalize(direction));
         color += flash * vec3(0.55, 0.58, 0.7);
-        gl_FragColor = vec4(color, 1.0);
+        gl_FragColor = vec4(mix(color, horizon, haze), 1.0);
       }`,
   });
   const sky = new THREE.Mesh(shape, material);

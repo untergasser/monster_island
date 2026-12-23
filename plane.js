@@ -5,6 +5,8 @@
  * that it flies a curve. Space lifts its nose, the shift key lowers it. Its wings carry it only
  * when it is fast enough. Nobody on the island notices it and nobody can hurt her in it. After a
  * crash she gets up where it came down and has lost nothing, and it stands on the runway again.
+ * A game controller steers it like the stick of a real airplane, see flyWithGamepad() in
+ * gamepad.js.
  * With E (or the strike button) it fires. Its shots hit only the Flugsaurier, which then drop their
  * guinea pig (pterosaur.js). The guinea pigs that follow her come along (guinea.js).
  */
@@ -326,7 +328,7 @@ function boardPlane() {
   Object.assign(plane, { hasHint: false, hasFireHint: false });
   sitInPlane(plane);
   tellWhatToPress('W: Gas geben', 'Links nach oben wischen: Gas geben',
-    'Nach oben drücken: Gas geben');
+    `${gamepad.jumpButton}: schneller (festhalten)`);
   return true;
 }
 
@@ -371,9 +373,14 @@ function flyPlane(seconds, command) {
     leavePlane();
     return;
   }
+  if (isStanding && plane.hasHint) {
+    plane.hasHint = false;                            // the next start is explained again
+    tellWhatToPress('Leertaste: aussteigen', 'Roter Pfeil: aussteigen',
+      `${gamepad.throwButton}: aussteigen`);
+  }
   plane.gas = clamp(plane.gas + command.forward * GAS_CHANGE * seconds, 0, 1);
   plane.turned += (5 + 40 * plane.gas) * seconds;             // the propeller
-  const lifts = (command.isRising ? 1 : 0) - (command.isSinking ? 1 : 0);
+  const { lifts } = command;
   const fade = Math.min(1, seconds * 6);
   plane.steering.elevator = lerp(plane.steering.elevator, lifts, fade);
   plane.steering.ailerons = lerp(plane.steering.ailerons, command.right, fade);
@@ -393,7 +400,7 @@ function flyPlane(seconds, command) {
   if (!plane.hasFireHint && flightHeight() > FIRE_HINT) {
     plane.hasFireHint = true;
     tellWhatToPress('E festhalten: auf Flugsaurier feuern', 'Grauen Stern festhalten: feuern',
-      `${gamepad.strikeButton} festhalten: feuern`);
+      `${gamepad.strikeButton}: feuern (festhalten)`);
   }
 }
 
@@ -439,9 +446,9 @@ function rollPlane(plane, seconds, command) {
   if (isFast && !plane.hasHint) {
     plane.hasHint = true;
     tellWhatToPress('Leertaste festhalten: abheben', 'Roten Pfeil festhalten: abheben',
-      `${gamepad.jumpButton} festhalten: abheben`);
+      'Nach hinten drücken: abheben');
   }
-  if (isFast && (command.isRising || ground < plane.y - 0.3)) {
+  if (isFast && (command.lifts > 0 || ground < plane.y - 0.3)) {
     plane.isRolling = false;                       // it flies, or the ground fell away below it
     return;
   }
@@ -462,12 +469,12 @@ function leanToIsland(plane) {
   return clamp(-turn, -1, 1) * PLANE_BANK;
 }
 
-/** In the air. lifts: 1 nose up, -1 nose down, 0 straight on. */
+/** In the air. lifts: from 1, nose up, to -1, nose down. 0 is straight on. */
 function glidePlane(plane, seconds, command, lifts) {
   const { x, z, speed } = plane;
   // Too slow, its wings do not carry it: the nose goes down, until it is faster again
   const carries = smoothstep(LIFT_SPEED * 0.85, LIFT_SPEED * 1.25, speed);
-  let nose = lifts > 0 ? PLANE_CLIMB * carries : PLANE_DIVE * lifts;
+  let nose = lifts > 0 ? PLANE_CLIMB * carries * lifts : PLANE_DIVE * lifts;
   nose -= 0.35 * (1 - carries);
   if (plane.y > PLANE_CEILING) {
     nose = Math.min(nose, -0.05);

@@ -25,6 +25,7 @@ const HIT_RULES = {
   bite: { hits: 1, memory: Infinity }, spear: { hits: 1, memory: Infinity },
   claw: { hits: 5, memory: Infinity }, plant: { hits: 1, memory: Infinity },
   spiderBite: { hits: 3, memory: 20 }, sepia: { hits: 1, memory: Infinity },
+  mummy: { hits: 1, memory: Infinity },
 };
 const RIVER_PULL = 1.3;       // meters per second: the river carries her when she swims in it
 
@@ -43,7 +44,8 @@ const player = {
   speed: 0,
   hearts: 5,
   hits: { fire: [], acid: [], lightning: [], dragonBolt: [], lava: [], whip: [], bite: [],
-    spear: [], claw: [], plant: [], spiderBite: [], sepia: [] },   // when she was hit, in seconds
+    spear: [], claw: [], plant: [], spiderBite: [], sepia: [],
+    mummy: [] },                                                // when she was hit, in seconds
   caught: null,                         // the carnivorous plant that holds her, see plant.js
   caughtAt: 0,
   hasSword: false,
@@ -54,11 +56,14 @@ const player = {
   flung: null,                          // flying after a whip: { speedX, speedZ }, see dino.js
   dizzy: 0,                             // seconds in which she cannot walk after a crash
   inkedUntil: 0,                        // so long she sees nothing but ink, see tinti.js
+  burnsAgainAt: 0,                      // lava does not cost her a heart before, see volcano.js
   strikeAt: null,                       // when the stroke with her sword began, see fight.js
   hasStruck: false,                     // has the blade already hit in this stroke?
   sleep: null,                          // all hearts gone: until she wakes up, see fight.js
   boat: null,                           // the boat she sits in, see boats.js
   plane: null,                          // the plane she flies, see plane.js
+  dive: null,                           // under water: { nose: how steeply she swims up or down }
+  diveHintAt: 0,                        // then she is told again how to dive, see dive.js
   pushX: 0,                             // a short push to the side after she bumped into a tree
   pushZ: 0,
   bumped: 0,                            // seconds since the bump, for her little startle
@@ -75,7 +80,7 @@ function placePlayer(scene) {
   meat.position.set(0.03, -0.07, 0.1);
   meat.rotation.set(-0.5, 0, 0.62);
   player.figure.getObjectByName('rightHand').add(meat);
-  // And a sword in her left hand, while she has one (see plant.js)
+  // And a sword in her left hand, while she has one (see swords.js)
   const sword = new THREE.Mesh(swordShape(), FIGURE_MATERIAL);
   sword.name = 'swordInHand';
   sword.position.set(-0.035, -0.06, 0.02);
@@ -91,6 +96,9 @@ function canStep(fromX, fromZ, toX, toZ) {
   const after = floorAt(toX, player.y, toZ);
   if (before.cave !== null && after.cave === null && player.y < groundHeight(toX, toZ) - 1.5) {
     return false;                       // the wall of a cave
+  }
+  if (before.cave !== null && beyondLavaWall(toX, toZ) > -0.5) {
+    return false;                       // see volcano.js
   }
   const rise = after.height - before.height;
   const length = Math.hypot(toX - fromX, toZ - fromZ);
@@ -270,12 +278,16 @@ function movePlayer(seconds, command, cameraAngle) {
   }
   // Jumping near a horse or a tame T-Rex gets her onto it, jumping again down from it. Near a boat
   // or the airplane she gets into it
-  if (command.wantsBoard && player.isOnGround
+  if (command.wantsBoard && player.isOnGround && player.dive === null
       && (mountOrDismount() || boardBoat() || boardPlane())) {
     return;
   }
   if (player.riding !== null) {
     rideOn(seconds, command, cameraAngle, game.time);           // see ride.js
+    return;
+  }
+  if (player.dive !== null || mayDive(command, game.time)) {
+    swimUnderWater(seconds, command);                           // see dive.js
     return;
   }
   player.dizzy = Math.max(0, player.dizzy - seconds);
@@ -313,11 +325,13 @@ function movePlayer(seconds, command, cameraAngle) {
   // Up and down: falling, jumping, swimming, standing on the ground or on a stone
   const ground = floorAt(player.x, player.y + 0.5, player.z);
   player.cave = ground.cave;
-  const floor = Math.max(ground.height, stoneBelow(player.x, player.y, player.z));
+  const steps = ground.cave === null ? stepsBelow(player.x, player.z) : -Infinity;   // pyramid.js
+  const floor = Math.max(ground.height, steps, stoneBelow(player.x, player.y, player.z));
   const water = waterLevel(player.x, player.z);
   player.isSwimming = floor < water - SWIM_DEPTH && player.cave === null;
   if (player.isSwimming) {
-    player.y = lerp(player.y, water - SWIM_DEPTH, Math.min(1, seconds * 4));
+    const isInLava = lavaLevel(player.x, player.z) > 0;       // it carries her along at once
+    player.y = lerp(player.y, water - SWIM_DEPTH, isInLava ? 1 : Math.min(1, seconds * 4));
     player.fallSpeed = 0;
     player.isOnGround = true;
   } else {
@@ -400,15 +414,21 @@ function keepNearIsland(body) {
 // ----- The camera behind her -----
 
 const LOOK_PAUSE = 1.5;       // seconds after looking around by hand, before the camera follows
+const VIEW_PITCH = 0.3;       // so far the camera looks down while nobody tilts it
+const SWING_SPEED = 9;        // so fast it swings behind her when it is wanted ...
+const SWING_TIME = 0.7;       // ... and after so many seconds it is there
 
 const view = {
   angle: START.heading,         // where the camera looks, around the vertical axis
-  pitch: 0.3,                   // how far it looks down; below 0 it looks up
+  pitch: VIEW_PITCH,            // how far it looks down; below 0 it looks up
   distance: 7.5,
   wanted: 7.5,                  // the distance chosen with the mouse wheel or two fingers
   lift: 0,                      // the camera goes higher if a slope is behind her
   place: new THREE.Vector3(),
   lookPause: LOOK_PAUSE,        // seconds since one last looked around by hand
+  swingTime: 0,                 // so many seconds it still swings behind her ...
+  swingTo: 0,                   // ... and meanwhile her way counts from here
+  under: 0,                     // how far it is pulled under water while she dives, up to 1
 };
 
 /** The direction from her head to the camera. */
@@ -430,24 +450,40 @@ function freeDistance(target, direction, wanted) {
   return wanted;
 }
 
+/** From now on the camera swings behind her, see moveCamera(). */
+function swingBehind() {
+  Object.assign(view, { swingTime: SWING_TIME, swingTo: player.heading, lookPause: LOOK_PAUSE });
+}
+
+/** From where her way counts: from the view. While the camera swings behind her, already from
+    where it will be. */
+function viewForWalking() {
+  return view.swingTime > 0 ? view.swingTo : view.angle;
+}
+
 /** turnX, turnY: how far the view was turned by hand. zoom: change of the distance. One can look
     in every direction, also up into the sky; while one does, the camera does not follow her. */
 function moveCamera(camera, seconds, command) {
   view.angle -= command.turnX;
   view.pitch = clamp(view.pitch + command.turnY, -1.1, 1.4);
   view.wanted = clamp(view.wanted * Math.exp(command.zoom), 0.5, 22);
-  const isLooking = command.isLooking || command.turnX !== 0 || command.turnY !== 0;
-  view.lookPause = isLooking ? 0 : view.lookPause + seconds;
-  // While she walks and nobody looks around by hand, the camera slowly turns behind her
-  if (player.speed > 0.5 && view.lookPause > LOOK_PAUSE) {
-    let behind = player.heading - view.angle;
-    behind = Math.atan2(Math.sin(behind), Math.cos(behind));
-    const pull = Math.min(1, seconds * 1.2) * Math.min(1, player.speed / WALK_SPEED);
-    view.angle += behind * pull;
-    if (view.pitch < 0.1) {
-      view.pitch = lerp(view.pitch, 0.1, pull);         // from looking up back to her
-    }
+  const isTurned = command.turnX !== 0 || command.turnY !== 0;
+  view.lookPause = command.isLooking || isTurned ? 0 : view.lookPause + seconds;
+  view.swingTime = isTurned ? 0 : Math.max(0, view.swingTime - seconds);
+  // The camera turns behind her: slowly while she walks and nobody looks around by hand, and
+  // quickly if one wants it there
+  let pull = 0;
+  let pitch = Math.max(view.pitch, 0.1);                // from looking up back to her
+  if (view.swingTime > 0) {
+    pull = Math.min(1, seconds * SWING_SPEED);
+    pitch = VIEW_PITCH;
+  } else if (player.speed > 0.5 && view.lookPause > LOOK_PAUSE) {
+    pull = Math.min(1, seconds * 1.2) * Math.min(1, player.speed / WALK_SPEED);
   }
+  let behind = player.heading - view.angle;
+  behind = Math.atan2(Math.sin(behind), Math.cos(behind));
+  view.angle += behind * pull;
+  view.pitch = lerp(view.pitch, pitch, pull);
 
   const target = new THREE.Vector3(player.x, player.y + (player.isSwimming ? 1.2 : 1.45), player.z);
   let wanted = player.cave === null ? view.wanted : Math.min(view.wanted, 4);
@@ -457,6 +493,8 @@ function moveCamera(camera, seconds, command) {
     wanted = Math.max(wanted, MOUNTS[player.riding.kind.way].camera);
   } else if (player.boat !== null) {
     wanted = Math.max(wanted, 8.5);
+  } else if (player.caught !== null) {
+    wanted = Math.max(wanted, 11);                      // so that one sees the whole plant
   }
 
   // A slope behind her: first the camera goes higher, outside of the caves and only if one does
@@ -482,11 +520,12 @@ function moveCamera(camera, seconds, command) {
     view.distance = lerp(view.distance, distance, Math.min(1, seconds * 3));
   }
   view.place.copy(target).addScaledVector(toCamera, view.distance);
+  sinkCamera(seconds);                                  // under water, see dive.js
   camera.position.copy(view.place);
   camera.lookAt(target);
   setNearest(camera);
   // Very close behind her head, she would fill the picture: then one sees through her eyes
-  player.figure.visible = view.distance > 1.3;
+  player.figure.visible = view.distance > 1.3 && !isInThroat();
 }
 
 /** Nearer than this the camera shows nothing. The graphics card can tell far things apart only if

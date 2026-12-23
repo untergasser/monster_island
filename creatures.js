@@ -122,7 +122,7 @@ const KINDS = [
     dot: '#e02a2a', lives: 3, body: 0.45 },
   { name: 'Fledermaus', build: buildBat, count: 12, way: 'caveFly', speed: 3.5, seen: 130,
     dot: '#2a2630', lives: 1, isAnimal: true, middle: 0, widest: 0.15 },
-  { name: 'Flugsaurier', build: buildPterosaur, count: 5, way: 'pterosaur', speed: 11,
+  { name: 'Flugsaurier', build: buildPterosaur, count: 10, way: 'pterosaur', speed: 11,
     height: 60, home: onMeadow, radius: 150, seen: 1100, dot: '#f08a2a', lives: 3,
     isAnimal: true, widest: 0.4 },
   { name: 'Rumpelvogel', build: buildFlameBird, count: 8, way: 'fly', speed: 6, height: 24,
@@ -158,6 +158,10 @@ const KINDS = [
     dot: null, at: swordCaseSpot, isSolid: true },
   { name: 'Boot', build: (variant, isNear) => buildBoat(variant, isNear), count: 15, way: 'boat',
     speed: 5, step: 0.62, size: 1.25, seen: 400, dot: '#8a5530', isThing: true },
+  { name: 'Mumie', build: (variant, isNear) => buildMummy(variant, isNear), count: 1, way: 'mummy',
+    speed: 2.3, lives: 5, seen: 90, dot: '#f3e7c0', body: 0.4 },
+  { name: 'Sarkophag', build: (variant, isNear) => buildCoffin(variant, isNear), count: 1,
+    way: 'stay', seen: 90, dot: null, at: () => coffinSpot(), isSolid: true },
 ];
 
 /** At the end of the crystal cave, a few meters before its back wall. */
@@ -366,6 +370,10 @@ function placeCreature(creature, random, homes, number) {
     spinWeb(creature, number);                  // see spider.js
     return true;
   }
+  if (kind.way === 'mummy') {
+    sleepInCoffin(creature);                    // see mummy.js
+    return true;
+  }
   if (kind.way === 'boat') {
     return moorBoat(creature, number);          // see boats.js
   }
@@ -377,7 +385,7 @@ function placeCreature(creature, random, homes, number) {
     return placeSword(creature, number);        // see swords.js
   }
   if (kind.way === 'caveFly') {
-    creature.cave = CAVES[number % CAVES.length];
+    creature.cave = WILD_CAVES[number % WILD_CAVES.length];
     const total = creature.cave.lengths.at(-1);
     creature.along = 12 + random() * (total - 18);
     creature.side = (random() - 0.5) * 0.8;
@@ -803,7 +811,7 @@ function swingOf(creature, motion, moving, time) {
     // Bent while the leg swings forward, straight while its foot stands on the ground
     return Math.max(0, -Math.cos(phase)) * motion.amount * moving;
   }
-  if (motion.type === 'blink' && creature.fallen !== null) {
+  if (motion.type === 'blink' && (creature.fallen !== null || creature.isDozing)) {
     return motion.amount;                                    // its eyes are closed
   }
   if (motion.type === 'blink') {
@@ -821,8 +829,10 @@ function swingOf(creature, motion, moving, time) {
 
 /** Changes the angle of a bone for what its creature does just now: biting, throwing, ... */
 function actionAngle(creature, motion, angle) {
-  if (motion.isOpening) {
-    return creature.holding ? 0.05 : -Math.abs(angle);       // shut while it holds her
+  if (motion.opens) {
+    // The jaws of a plant: wide open when it snaps, shut while it has somebody inside
+    const idle = creature.isShut ? 0.05 * Math.sign(-motion.opens) : -Math.abs(angle);
+    return lerp(idle, motion.opens, creature.gape ?? 0);
   }
   if (motion.grazes) {
     return angle + creature.rest * motion.grazes;            // the head goes down to the grass
@@ -849,11 +859,13 @@ function actionAngle(creature, motion, angle) {
 }
 
 /** Things a creature can lose for a while: its spear (caveman.js), its claws (antenna.js), the
-    sword in the glass case (swords.js), and the whole body of a spider that attacks (spider.js). */
+    sword in the glass case (swords.js), the light in the eyes of the Mumie while it sleeps, and
+    the whole body of a spider that attacks (spider.js). */
 function isGone(creature, motion) {
   return (motion.isSpear && creature.hasSpear === false)
     || (motion.isClaws && creature.hasClaws === false)
     || (motion.isCased && creature.isTaken === true)
+    || (motion.isGlow && creature.isDozing === true)
     || (motion.vanishes && creature.isInvisible === true);
 }
 
@@ -867,6 +879,15 @@ function moveBones(creature, moving, time) {
       part.scale.y = 1 + breath + 0.3 * (creature.hop ?? 0);
       continue;
     }
+    if (motion.type === 'swell') {
+      const wide = 1 + motion.amount * swellOf(creature, motion.height, time);   // see plant.js
+      part.scale.set(wide, 1, wide);
+      continue;
+    }
+    if (motion.type === 'cut') {
+      part.scale.setScalar(Math.max(0.001, creature.cutOpen ?? 0));       // the slit in its stem
+      continue;
+    }
     const angle = actionAngle(creature, motion, swingOf(creature, motion, moving, time));
     part.rotation.set(rest[0], rest[1], rest[2]);
     part.rotation[motion.axis] += angle;
@@ -878,8 +899,18 @@ function moveBones(creature, moving, time) {
     if (motion.curls) {
       part.rotation.x -= rest[0] * (creature.uncurl ?? 0);    // the tail unrolls, see dino.js
     }
-    if (motion.isSpear || motion.isClaws || motion.isCased || motion.vanishes) {
+    if (motion.bends) {
+      // The stem of a plant bends down, see plant.js
+      part.rotation.x += lerp(...motion.bends, creature.bendFar ?? 0)
+        * smoothstep(0, 1, creature.bend ?? 0);
+    }
+    if (motion.isSpear || motion.isClaws || motion.isCased || motion.isGlow || motion.vanishes) {
       part.scale.setScalar(isGone(creature, motion) ? 0.001 : 1);
+    }
+    if (motion.isOpen || motion.isFolded) {
+      // Wings in the air and at rest are two different ones, see addFoldedWing() in flyers.js
+      const open = smoothstep(0.3, 0.7, creature.flying ?? 1);
+      part.scale.setScalar(Math.max(0.001, motion.isOpen ? open : 1 - open));
     }
   }
 }

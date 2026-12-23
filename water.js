@@ -152,6 +152,7 @@ function buildSea(uniforms) {
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    side: THREE.DoubleSide,                             // who dives sees it from below
     uniforms: { ...uniforms, heights: { value: buildHeightPicture() },
       groundSize: { value: GROUND_SIZE },
       groundCorner: { value: new THREE.Vector2(GROUND_WEST, GROUND_NORTH) } },

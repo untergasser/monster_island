@@ -364,7 +364,7 @@ function buildDarkDino(variant, isNear) {
   }
   addEyes(figure, head, { middle: [0, 2.06, 0.925], apart: 0.095, size: 0.05, turn: 0.95,
     look: [-0.45, 0], white: '#ffcf33', iris: '#ff9a1f', pupil: [0.8, 0.42], lid: black, open: 0.6,
-    angry: -0.3, feel: 'scales' });
+    angry: 0.3, feel: 'scales' });
   return figure.finish(0.55);
 }
 
@@ -486,6 +486,6 @@ function buildTrex(variant, isNear) {
   const tongue = figure.clay({ cell: 0.045, melt: 0.05, feel: 'wet' });
   tongue.tube(jaw, [[0, 2.84, 1.1], [0, 2.87, 1.4], [0, 2.87, 1.7]], [0.09, 0.09, 0.06], '#ff7aa8');
   addEyes(figure, head, { middle: [0, 3.21, 1.29], apart: 0.25, size: 0.125, turn: 0.7,
-    look: [-0.28, 0], iris: '#e0a020', lid: green, open: 0.55, angry: -0.25, feel: 'scales' });
+    look: [-0.28, 0], iris: '#e0a020', lid: green, open: 0.55, angry: 0.25, feel: 'scales' });
   return figure.finish(1.1);
 }

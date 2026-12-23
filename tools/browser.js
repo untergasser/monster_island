@@ -109,7 +109,7 @@ function preparePage() {
     put(x, z, heading = player.heading) {
       Object.assign(player, { x, z, y: groundHeight(x, z), heading, speed: 0, fallSpeed: 0,
         isOnGround: true, pushX: 0, pushZ: 0, flung: null, caught: null, riding: null, boat: null,
-        plane: null, dizzy: 0 });
+        plane: null, dive: null, dizzy: 0 });
       view.angle = heading;
     },
 
@@ -254,9 +254,11 @@ class Browser {
   constructor() {
     const chrome = findChrome();
     this.profile = mkdtempSync(path.join(tmpdir(), 'monster_island_'));
-    // detached: Chrome and its helpers become a group that can be stopped together
+    // detached: Chrome and its helpers become a group that can be stopped together. TMPDIR: what
+    // they put aside goes into the profile too, which close() deletes
     this.chrome = spawn(chrome, [...CHROME_OPTIONS, `--user-data-dir=${this.profile}`,
-      'about:blank'], { detached: true, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+      'about:blank'], { detached: true, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
+      env: { ...process.env, TMPDIR: this.profile } });
     this.hasEnded = new Promise((resolve) => this.chrome.on('exit', resolve));
     this.line = new ChromeLine(this.chrome);
     this.line.onNews = (news) => this.readNews(news);

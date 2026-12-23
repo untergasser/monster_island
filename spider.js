@@ -69,7 +69,7 @@ function spinWeb(creature, number) {
   const half = Math.floor(creature.kind.count / 2);
   const web = webs.userData.places;
   if (number < half) {
-    const cave = CAVES[number % CAVES.length];
+    const cave = WILD_CAVES[number % WILD_CAVES.length];
     const along = 14 + spiderRandom() * (cave.lengths.at(-1) - 24);
     const spot = caveSpot(cave, along);
     const side = (spiderRandom() < 0.5 ? -1 : 1) * spot.width * 0.6;

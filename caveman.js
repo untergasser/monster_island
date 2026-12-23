@@ -36,9 +36,9 @@ const plateauHomes = [];
 /** The first ones live at the caves, one at each, the others on the high plateau. */
 function findCavemanHome(creature, number) {
   let home = null;
-  if (number < CAVES.length) {
-    const door = doorOf(CAVES[number]);
-    home = { x: door.x, z: door.z, cave: CAVES[number], reach: 40 };
+  if (number < WILD_CAVES.length) {
+    const door = doorOf(WILD_CAVES[number]);
+    home = { x: door.x, z: door.z, cave: WILD_CAVES[number], reach: 40 };
   } else {
     const area = [HIGHLAND.x, HIGHLAND.z, HIGHLAND.halfWidth];
     const place = findHome(cavemanRandom, onHighland, plateauHomes, 100, area);

@@ -1,15 +1,17 @@
 /*
- * The Flugsaurier hunt guinea pigs. Each of them has a nest on one of the highest peaks of the
- * mountains. It circles over the meadows, swoops down on a guinea pig, carries it to its nest and
- * rests there, before it flies to the meadows again. Only the shots of the airplane (plane.js) can
- * drive it off: then it drops the guinea pig, which survives the fall, and flees to its nest. A
- * guinea pig that was carried away crawls out of the ground later, see guinea.js. The body of the
- * Flugsaurier is built in flyers.js.
+ * The Flugsaurier hunt guinea pigs. Two of them share each nest on the highest peaks of the
+ * mountains. They circle over the meadows, swoop down on a guinea pig, carry it to their nest and
+ * rest there, before they fly to the meadows again. Only the shots of the airplane (plane.js) can
+ * drive one off: then it drops the guinea pig, which survives the fall, and flees to its nest. A
+ * guinea pig that was brought to a nest vanishes there and crawls out of the ground at its first
+ * home, see guinea.js. The body of the Flugsaurier is built in flyers.js.
  */
 'use strict';
 
-const HUNT_PAUSE = [50, 110];     // seconds it circles over the meadows between two hunts
-const NEST_REST = [35, 60];       // seconds it stays in its nest
+const HUNT_PAUSE = [12, 35];      // seconds it circles over the meadows between two hunts
+const NEST_REST = [10, 22];       // seconds it stays in its nest
+const PER_NEST = 2;               // so many share a nest ...
+const NEST_SEAT = 0.82;           // ... and sit so many meters beside its middle
 const SNATCH_REACH = 400;         // meters: so far it sees a guinea pig
 const DIVE_SPEED = 20;            // meters per second
 const CARRY_SPEED = 13;
@@ -81,22 +83,22 @@ function nestShape() {
   const wide = NEST_WIDTH * 0.95;
   shapes.ball(1, '#8a6a40', [0, NEST_HEIGHT - 0.75, 0], [wide, 0.35, wide]);
   shapes.feel = 'horn';
-  for (const [x, z] of [[0.75, 0.7], [1.15, 0.1]]) {
-    shapes.ball(0.3, '#f3e6c8', [x, NEST_HEIGHT - 0.3, z], [1, 1.3, 1], [0.5, x * 3, 0.3]);
+  for (const [x, z] of [[0.03, 0.95], [-0.05, 0.3]]) {             // between the two that sit there
+    shapes.ball(0.28, '#f3e6c8', [x, NEST_HEIGHT - 0.3, z], [1, 1.3, 1], [0.5, x * 9, 0.3]);
   }
   return shapes.finish();
 }
 
-let nestPeaks = [];               // the peaks with a nest, see buildNests()
+let nestPeaks = [];               // the peaks with a nest and how it is turned, see buildNests()
 
-/** One nest for every Flugsaurier, on the highest peaks. */
+/** The nests of the Flugsaurier, on the highest peaks. */
 function buildNests() {
-  const count = KINDS.find((kind) => kind.way === 'pterosaur').count;
-  nestPeaks = findPeaks().slice(0, count);
+  const count = KINDS.find((kind) => kind.way === 'pterosaur').count / PER_NEST;
+  nestPeaks = findPeaks().slice(0, count).map((peak, i) => ({ ...peak, heading: i * 1.7 }));
   const copies = new THREE.InstancedMesh(nestShape(), FIGURE_MATERIAL, nestPeaks.length);
   copies.name = 'nests';
-  nestPeaks.forEach(({ x, y, z }, i) => {
-    placeTurn.setFromAxisAngle(UP_AXIS, i * 1.7);
+  nestPeaks.forEach(({ x, y, z, heading }, i) => {
+    placeTurn.setFromAxisAngle(UP_AXIS, heading);
     copies.setMatrixAt(i, placeMatrix.compose(placeSpot.set(x, y, z), placeTurn,
       placeSize.setScalar(1)));
   });
@@ -106,9 +108,9 @@ function buildNests() {
   return copies;
 }
 
-/** Where a Flugsaurier sits in its nest. */
-function seatInNest({ x, y, z }) {
-  return [x, y + NEST_HEIGHT + 0.25, z];
+/** Where a Flugsaurier sits in its nest: side by side with the other one. */
+function seatInNest({ nest, side }) {
+  return pointOf(nest, side * NEST_SEAT, NEST_HEIGHT + 0.25, -0.2);         // see lightning.js
 }
 
 
@@ -185,7 +187,7 @@ const HUNT_STATES = {
   /** With the guinea pig in its claws to its nest. */
   carrying(creature, seconds, time) {
     const { hunt } = creature;
-    if (!swoopTo(creature, seconds, seatInNest(hunt.nest), CARRY_SPEED)) {
+    if (!swoopTo(creature, seconds, seatInNest(hunt), CARRY_SPEED)) {
       return null;
     }
     loseGuineaPig(hunt.prey, time);
@@ -194,15 +196,18 @@ const HUNT_STATES = {
 
   /** It was hit by the airplane: without a guinea pig to its nest, as fast as it can. */
   fleeing(creature, seconds) {
-    const isThere = swoopTo(creature, seconds, seatInNest(creature.hunt.nest), HOMEWARD_SPEED);
+    const isThere = swoopTo(creature, seconds, seatInNest(creature.hunt), HOMEWARD_SPEED);
     return isThere ? 'nesting' : null;
   },
 
   /** It rests in its nest. */
   nesting(creature, seconds, time) {
     const { hunt } = creature;
-    const [x, y, z] = seatInNest(hunt.nest);
-    Object.assign(creature, { x, y, z, speed: 0 });
+    const [x, y, z] = seatInNest(hunt);
+    const share = Math.min(1, seconds * 4);
+    Object.assign(creature, { x: lerp(creature.x, x, share), y: lerp(creature.y, y, share),
+      z: lerp(creature.z, z, share), speed: 0 });
+    turnToward(creature, hunt.nest.heading, seconds * 2.5);
     hunt.leavesAt ??= time + lerp(...NEST_REST, hunterRandom());
     if (time < hunt.leavesAt) {
       return null;
@@ -227,7 +232,8 @@ const HUNT_STATES = {
 function movePterosaur(creature, seconds, time) {
   if (creature.hunt === undefined) {
     creature.hunt = { state: 'circling', nextHunt: time + lerp(...HUNT_PAUSE, hunterRandom()),
-      prey: null, nest: nestPeaks[creature.number % nestPeaks.length], leavesAt: null };
+      prey: null, nest: nestPeaks[creature.number % nestPeaks.length], leavesAt: null,
+      side: creature.number < nestPeaks.length ? -1 : 1 };
     creature.flying = 1;
   }
   const { hunt } = creature;

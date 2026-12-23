@@ -6,13 +6,15 @@
 'use strict';
 
 /** The two bones of a wing that beats up and down. at: the shoulder, joint: where it bends. fold:
-    how far the wing is folded up while it does not fly, or null if it always flies. */
-function addWingBones(figure, body, side, at, joint, { amount, speed, outer = 0.6, fold = null }) {
+    how far the wing is folded up while it does not fly, or null if it always flies. isOpen: this
+    wing is only seen in the air, at rest there is another one, see addFoldedWing(). */
+function addWingBones(figure, body, side, at, joint, { amount, speed, outer = 0.6, fold = null,
+  isOpen = false }) {
   const wing = figure.bone(side < 0 ? 'leftWing' : 'rightWing', at, body);
   const tip = figure.bone('wingTip', joint, wing);
   const phase = side < 0 ? Math.PI : 0;
   const marks = (share) => (fold === null ? {} : { flight: true, fold: side * fold * share });
-  moves(wing, 'flap', 'z', amount, phase, speed, marks(1));
+  moves(wing, 'flap', 'z', amount, phase, speed, isOpen ? { ...marks(1), isOpen } : marks(1));
   moves(tip, 'flap', 'z', amount * outer, phase - 1, speed, marks(0.8));
   return [wing, tip];
 }
@@ -112,8 +114,8 @@ function buildBat(variant, isNear) {
 
 // ----- Flugsaurier -----
 
-/** An orange flying lizard with two huge round wings, a black zigzag along its back, a round
-    head on a long neck, a pointed tail and claws that carry guinea pigs away (pterosaur.js). */
+/** An orange flying lizard with two huge wings, a black zigzag along its back, a round head on a
+    long neck, a pointed tail and claws that carry guinea pigs away (pterosaur.js). */
 function buildPterosaur(variant, isNear) {
   const figure = new Figure(isNear);
   const orange = '#f08a2a';
@@ -183,52 +185,110 @@ function buildPterosaur(variant, isNear) {
     addTeeth(teeth, row, [0, -0.06, 0], 0.017);
   }
   addEyes(figure, head, { middle: [0, 0.42, 1.5], apart: 0.165, size: 0.085, turn: 0.75,
-    look: [-0.25, 0], iris: '#ffd21f', pupil: [0.9, 0.45], lid: orange, open: 0.6, angry: -0.2,
+    look: [-0.25, 0], iris: '#ffd21f', pupil: [0.9, 0.45], lid: orange, open: 0.6, angry: 0.25,
     feel: 'scales' });
 
+  const folded = figure.bone('foldedWings', [0, 0, 0], body);
+  moves(folded, 'wave', 'x', 0, 0, 1, { isFolded: true });
   for (const side of [-1, 1]) {
-    const shoulder = [side * 0.22, 0.08, 0.3];
-    const bones = addWingBones(figure, body, side, shoulder, [side * 1.75, 0.14, 0.62],
-      { amount: 0.42, speed: 3, outer: 0.7, fold: 0.95 });
-    const alongWing = (x) => (x * side - 0.22) / 1.53;
-    const skin = figure.bentShapes(bones, alongWing, 'leather');
-    // One big round wing, as in the drawing: from the shoulder to the hips, round at its end
-    const outline = (v) => {
-      const angle = v * 1.32;
-      const reach = 3.45 * (1 - 0.1 * v * v) * Math.cos(angle * 0.62) ** 0.6;
-      return [0.18 + Math.cos(angle * 0.9) * reach, 0.05 + Math.sin(angle) * 0.92
-        + 0.18 * Math.sin(angle * 2)];
-    };
-    skin.sheet(26, 22, orange, {
-      at: (u, v) => {
-        const [out, ahead] = outline(v);
-        const share = u ** 0.85;
-        const x = lerp(0.16, out, share);
-        const z = lerp(0.02 + 0.42 * v, ahead, share);
-        const ribs = 0.035 * Math.abs(Math.sin((v + 1) * Math.PI * 2.5)) * u;
-        return [side * x, 0.08 + 0.12 * Math.sin(u * 2.4) - 0.1 * (1 - v) * u * 0.6 - ribs, z];
-      },
-      thick: (u, v) => 0.012 + 0.03 * smoothstep(0.85, 1, v) * (1 - 0.7 * u),
-      paint: (u, v, color) => {
-        const rib = smoothstep(0.35, 0.05, Math.abs(Math.sin((v + 1) * Math.PI * 2.5)));
-        color.lerp(new THREE.Color(dark), 0.55 * rib * smoothstep(0.05, 0.3, u));
-        color.lerp(new THREE.Color('#ffb35a'), 0.5 * (1 - rib) * u);
-        color.multiplyScalar(0.85 + 0.3 * valueNoise(u * 8, v * 6 + side * 9, 31));
-        color.lerp(new THREE.Color(dark), 0.7 * smoothstep(0.9, 1, u));
-      },
-    });
-    const arm = figure.bentShapes(bones, alongWing, 'scales');
-    arm.tube([[side * 0.2, 0.08, 0.35], [side * 0.95, 0.24, 0.72], [side * 1.75, 0.19, 0.8],
-      [side * 2.7, 0.08, 0.68], [side * 3.35, -0.02, 0.35]], [0.13, 0.095, 0.07, 0.045, 0.02],
-    dark);
-    arm.feel = 'horn';
-    for (const finger of [-1, 0, 1]) {
-      arm.tube([[side * (1.75 + finger * 0.05), 0.2, 0.84],
-        [side * (1.77 + finger * 0.08), 0.21, 0.97], [side * (1.77 + finger * 0.09), 0.14, 1.03]],
-      0.028, '#3a2418', 0.005);
-    }
+    addPterosaurWing(figure, body, side, orange, dark);
+    addFoldedWing(figure, folded, side, orange, dark);
   }
   return figure.finish(1.4);
+}
+
+/** The arm of a Flugsaurier: from the shoulder back to the elbow and forward to the wrist. There
+    are three small fingers with claws, and the fourth one is so long that it holds the whole wing.
+    All places are those of the left side: [out, up, ahead]. */
+const WING_ARM = [[0.2, 0.08, 0.4], [0.74, 0.13, 0.16], [1.5, 0.17, 0.72]];
+const WING_FINGER = [[1.5, 0.17, 0.72], [2.35, 0.15, 0.66], [3.1, 0.09, 0.38], [3.75, 0.01, -0.03],
+  [4.25, -0.07, -0.56]];
+/** The skin of the wing: its front edge goes from the neck to the wrist and along the finger, its
+    back edge from the hip in a hollow curve to the tip. */
+const WING_FRONT = [[0.12, 0.05, 0.66], [0.8, 0.12, 0.72], ...WING_FINGER];
+const WING_BACK = [[0.12, -0.02, -0.74], [0.8, 0.02, -0.56], [1.5, 0.03, -0.42], [2.3, 0.02, -0.3],
+  [3.05, -0.01, -0.24], [3.72, -0.04, -0.34], [4.25, -0.07, -0.58]];
+
+/** A curve through some places [out, up, ahead], on the right or on the left side. */
+function wingCurve(places, side) {
+  return new THREE.CatmullRomCurve3(places.map(([out, up, ahead]) =>
+    new THREE.Vector3(side * out, up, ahead)));
+}
+
+/** The color of the wing skin: thin and light, with fine fibers that keep it stiff. along: from
+    the body to the tip, across: from the back edge to the front, both from 0 to 1. */
+function paintWingSkin(color, dark, along, across) {
+  const fibers = Math.abs(Math.sin((along * 8 + across * 1.1) * Math.PI));
+  color.lerp(new THREE.Color('#ffc06a'), 0.55 * smoothstep(0, 0.3, across)
+    * smoothstep(1, 0.6, across));
+  color.lerp(dark, 0.4 * smoothstep(0.55, 0.05, fibers) * smoothstep(0.05, 0.25, along));
+  color.lerp(dark, 0.75 * Math.max(smoothstep(0.1, 0, across), smoothstep(0.86, 1, along)));
+  color.multiplyScalar(0.86 + 0.28 * valueNoise(along * 9, across * 5, 31));
+}
+
+/** A wing like those of the real ones, long and narrow. It bends at the wrist. */
+function addPterosaurWing(figure, body, side, color, darkColor) {
+  const dark = new THREE.Color(darkColor);
+  const [shoulder, elbow, wrist] = WING_ARM.map(([out, up, ahead]) => [side * out, up, ahead]);
+  const bones = addWingBones(figure, body, side, shoulder, wrist,
+    { amount: 0.4, speed: 3, outer: 0.6, fold: 0.7, isOpen: true });
+  const alongWing = (x) => (x * side - WING_ARM[0][0]) / (WING_ARM[2][0] - WING_ARM[0][0]);
+  const front = wingCurve(WING_FRONT, side);
+  const back = wingCurve(WING_BACK, side);
+  const skin = figure.bentShapes(bones, alongWing, 'leather');
+  skin.sheet(36, 10, color, {
+    at: (u, v) => {
+      const across = (v + 1) / 2;
+      const place = back.getPoint(u).lerp(front.getPoint(u), across);
+      place.y += 0.13 * Math.sin(across * Math.PI) * (1 - u) ** 0.6;           // the air fills it
+      return place.toArray();
+    },
+    thick: () => 0.012,
+    paint: (u, v, mixed) => paintWingSkin(mixed, dark, u, (v + 1) / 2),
+  });
+  const arm = figure.bentShapes(bones, alongWing, 'scales');
+  arm.tube([shoulder, elbow, wrist], [0.13, 0.095, 0.075], darkColor);
+  const finger = wingCurve(WING_FINGER, side);
+  arm.tube(finger.getPoints(8).map((point) => point.toArray()),
+    [0.075, 0.06, 0.066, 0.05, 0.054, 0.04, 0.042, 0.028, 0.012], darkColor);
+  arm.feel = 'horn';
+  for (const spread of [-1, 0, 1]) {
+    const [x, y, z] = [wrist[0] + side * spread * 0.06, wrist[1], wrist[2] + 0.03];
+    arm.tube([[x, y, z], [x + side * spread * 0.04, y + 0.02, z + 0.15],
+      [x + side * spread * 0.05, y - 0.07, z + 0.23]], 0.032, '#3a2418', 0.005);
+  }
+}
+
+/** The same wing at rest: the elbow at the hip, the wrist at the neck, and the long finger points
+    back over its tail. The skin hangs from it down to the body. */
+function addFoldedWing(figure, bone, side, color, darkColor) {
+  const dark = new THREE.Color(darkColor);
+  const wrist = [0.46, 0.08, 0.66];
+  const finger = [wrist, [0.52, 0.34, 0], [0.48, 0.56, -0.7], [0.4, 0.7, -1.3], [0.3, 0.76, -1.9]];
+  const upper = wingCurve(finger, side);
+  const lower = wingCurve([[0.44, 0.0, 0.6], [0.44, -0.04, 0.05], [0.33, -0.02, -0.5],
+    [0.3, 0.28, -1.1], [0.29, 0.72, -1.88]], side);
+  const skin = figure.shapes(bone, 'leather');
+  skin.sheet(16, 5, color, {
+    at: (u, v) => {
+      const across = (v + 1) / 2;
+      const place = lower.getPoint(u).lerp(upper.getPoint(u), across);
+      place.x += side * 0.05 * Math.sin(across * Math.PI * 3) * (1 - u);       // it hangs in folds
+      return place.toArray();
+    },
+    thick: () => 0.014,
+    paint: (u, v, mixed) => paintWingSkin(mixed, dark, u * 0.8, (v + 1) / 2),
+  });
+  const arm = figure.shapes(bone, 'scales');
+  const onSide = ([out, up, ahead]) => [side * out, up, ahead];
+  arm.tube([[0.22, 0.08, 0.38], [0.45, 0.0, -0.24], [0.5, 0.0, 0.2], wrist].map(onSide),
+    [0.13, 0.095, 0.085, 0.075], darkColor);
+  arm.tube(finger.map(onSide), [0.075, 0.066, 0.054, 0.042, 0.012], darkColor);
+  arm.feel = 'horn';
+  for (const spread of [-1, 0, 1]) {
+    arm.tube([[0.47, 0.05 + spread * 0.03, 0.7], [0.48, 0.03 + spread * 0.05, 0.83],
+      [0.47, -0.05 + spread * 0.05, 0.88]].map(onSide), 0.032, '#3a2418', 0.005);
+  }
 }
 
 

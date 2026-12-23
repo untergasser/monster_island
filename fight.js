@@ -49,7 +49,7 @@ function fallOver(creature) {
   creature.fallen = { age: 0, side: creature.seed % 2 < 1 ? 1 : -1, speedY: 0, lies: 0,
     isGone: false };
   Object.assign(creature, { speed: 0, tilt: 0, flung: null, pet: false, isInvisible: false,
-    wounds: 0, holding: false });
+    wounds: 0, mouthful: 0 });
 }
 
 /** Whom a creature holds or carries is free: the player in a plant, on a T-Rex or in a boat, a
@@ -139,7 +139,7 @@ function startStrike(time, cameraAngle) {
   }
   player.strikeAt = time;
   player.hasStruck = false;
-  if (player.riding !== null || player.boat !== null) {
+  if (player.riding !== null || player.boat !== null || player.caught !== null) {
     return;                                    // there she cannot turn on her own
   }
   const target = nearestToStrike();
@@ -198,6 +198,10 @@ function moveStrike(time) {
     return;
   }
   player.hasStruck = true;
+  if (player.caught !== null) {
+    cutPlant(time);                            // from inside, see plant.js
+    return;
+  }
   for (const creature of creatures) {
     const isNear = distanceToBody(creature, player.x, player.z) < STRIKE_REACH;
     if (isNear && canStrike(creature) && isInFront(nearBody.x, nearBody.z)) {
@@ -230,6 +234,7 @@ function fallAsleep() {
     leaveBoat();
   }
   Object.assign(player, { sleep: { age: 0, isMoved: false }, caught: null, flung: null, speed: 0,
+    dive: null,
     strikeAt: null, isOnGround: false });
 }
 

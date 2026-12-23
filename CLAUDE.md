@@ -49,9 +49,21 @@ is Three.js (`three.js`, copied from animal_valley).
   controls (H); the game stands still during both.
 - Keyboard and mouse, touch, and since 2026-12-23 game controllers (gamepad.js). Whatever she can
   do needs all three, and is explained in the introduction, on the help page and in README.md.
+  With a controller the cross steers the airplane like a real stick, forward down and back up, and
+  buttons make it faster and slower. It flies on while one looks around. On a small controller R
+  and the cross turn the view while she goes straight on; let go, or with L, the camera swings
+  behind her.
 - Since 2026-12-22: the island is four times as large in area, with a snowy mountain range, two
   lakes joined by a river with a waterfall that flows into the sea, a desert and a jungle.
 - The volcano erupts from time to time and throws lumps onto its slopes, which disappear again.
+  Meanwhile the lava rises in the crater up to the rim, but it never flows into the tunnel. Lava
+  costs a heart at once, and one more every ten seconds.
+- In water she can dive (dive.js), steered like the airplane.
+- In the desert there are sandstorms, on the snowy mountains snowstorms (storms.js): one minute
+  long, and one sees hardly anything.
+- In the desert stands a pyramid (pyramid.js). In its tomb lives the Mumie (mummy.js), nobody else,
+  and it never comes out.
+- No monster looks sad: rather angry or friendly.
 - Trees, cacti, stones and rocks cannot be walked through: she bounces off and walks on beside
   them in the same direction. Stones are as solid as one sees them, she can stand on them.
 - One can look in all directions, independently of the direction in which she walks.
@@ -60,8 +72,10 @@ is Three.js (`three.js`, copied from animal_valley).
 - Day and night, rain and thunderstorms (weather.js). Since 2026-12-22 the monsters get their
   specialities one by one, as the user describes them: each in its own file (flames.js,
   leaves.js, lightning.js, dragon.js, dino.js, trex.js, caveman.js, antenna.js, puschel.js,
-  plant.js, bats.js, spider.js, guinea.js, pterosaur.js, tinti.js), what a hit costs in `HIT_RULES`
-  (player.js).
+  plant.js, bats.js, spider.js, guinea.js, pterosaur.js, tinti.js, mummy.js), what a hit costs in
+  `HIT_RULES` (player.js).
+- The carnivorous plant bends down, swallows her and holds her in its stem. Five strokes of her
+  sword free her. The plant survives that, but it eats again only after 30 seconds.
 - Since 2026-12-23 monsters can be defeated (fight.js): most bear 3 blows, T-Rex and Dunkeldino 6,
   the Bossdrache 12. They fall over, sink into the ground after some seconds and are back at their
   home after two minutes. Killed animals give meat, dandelions can be cut with the sword.
@@ -76,10 +90,11 @@ is Three.js (`three.js`, copied from animal_valley).
 - The airplane (plane.js, runway.js) starts and lands on a runway and flies like a real one. Nobody
   notices or attacks it. After a crash she stands or swims where it came down and keeps everything,
   and the airplane is on its runway again. Her guinea pigs fly with her and survive a crash too.
-- The Flugsaurier carry guinea pigs to their nests on the peaks. The airplane can fire, but its
-  shots hit only them: then they drop the guinea pig, which survives, flee to their nest and try
-  again from there. A guinea pig that is gone crawls out of the ground after three minutes, where
-  it was caught.
+- The Flugsaurier, two in each nest, have wings like the real ones and carry guinea pigs to their
+  nests on the peaks. The airplane can fire, but its shots hit only them: then they drop the guinea
+  pig, which survives, flee to their nest and try again from there. A guinea pig that was brought to
+  a nest vanishes there and crawls out of the ground where it lived at first.
+- At most seven guinea pigs follow her. They run behind her as a group and never overlap.
 - The Antennenmonster throws its claws like small daggers. The Puschel has no feet. No stone and
   no tree hangs in the air.
 

@@ -29,8 +29,9 @@ const sky = buildSky(scene.fog);
 const nests = buildNests();
 const nature = buildNature();
 const volcano = buildVolcano();
+const pyramid = buildPyramid();
 scene.add(ground, caves, water, sky, nests, nature, volcano, shots, weather, meatPieces, spears,
-  webs, dandelions, shadows, buildRunway());
+  webs, dandelions, shadows, stormGrains, buildRunway(), pyramid);
 placePlayer(scene);
 makeCreatures();
 scatterMeat();
@@ -76,16 +77,19 @@ function lightTheWorld(seconds) {
   const farSight = player.plane === null ? 0 : smoothstep(40, 350, player.y);
   game.farSight = lerp(game.farSight, farSight, Math.min(1, seconds * 1.5));
   scene.fog.density = lerp(0.00105, 0.0018, data.wetness) * (1 - 0.5 * game.farSight);
+  hazeInStorm(scene.fog, data.daylight);                // see storms.js
+  hazeUnderWater(scene.fog, data.daylight);             // see dive.js
   // The sun by day and the moon at night are the same light
   sunLight.color.copy(SUN_COLOR).lerp(DUSK_COLOR, data.dusk).lerp(MOON_COLOR, night);
   sunLight.position.copy(night > 0.5 ? MOON_PLACE : SUN_PLACE);
-  const outside = lerp(2.2, 0.45, night) * (1 - 0.55 * data.wetness - 0.2 * data.darkness);
+  const outside = lerp(2.2, 0.45, night) * (1 - 0.55 * data.wetness - 0.2 * data.darkness)
+    * (1 - 0.6 * landStorm.here);
   sunLight.intensity = outside * (1 - game.caveLight * 0.92);
   skyLight.color.copy(SKY_COLOR).lerp(NIGHT_SKY_COLOR, night);
   skyLight.intensity = (lerp(1.5, 0.5, night) * (1 - 0.3 * data.wetness) + 2.5 * data.flash)
     * (1 - game.caveLight * 0.75);
   // The trees throw shadows, less in the rain and at night
-  shade.place.value.z = (1 - 0.6 * data.wetness) * (1 - 0.7 * night);
+  shade.place.value.z = (1 - 0.6 * data.wetness) * (1 - 0.7 * night) * (1 - landStorm.here);
   // The lantern shines in caves, and a little outside at night
   lantern.intensity = 7 * game.caveLight + 4 * night * (1 - game.caveLight);
   // The light is a little in front of her and above her head
@@ -96,7 +100,7 @@ function lightTheWorld(seconds) {
   // The sky and the water know about it too
   const skyUniforms = sky.material.uniforms;
   skyUniforms.horizon.value.copy(scene.fog.color).convertLinearToSRGB();
-  skyUniforms.grey.value = data.wetness * 0.9;
+  skyUniforms.grey.value = Math.max(data.wetness * 0.9, landStorm.here);
   skyUniforms.flash.value = data.flash;
   skyUniforms.night.value = night;
   const waterUniforms = water.userData.uniforms;
@@ -157,7 +161,10 @@ function drawFrame(seconds) {
     turnX: 0.03 * seconds, turnY: 0, zoom: 0, isRunning: false, wantsJump: false,
     isLooking: false, wayKeys: '' };
   if (game.isRunning) {
-    movePlayer(seconds, step, view.angle);
+    if (step.wantsBehind) {
+      swingBehind();
+    }
+    movePlayer(seconds, step, viewForWalking());
     moveStrike(game.time);
   }
   buildNextFineSkin();
@@ -171,14 +178,17 @@ function drawFrame(seconds) {
   moveMeat(seconds, game.time);
   takeSwords(game.time);
   moveDandelions(game.time);
+  moveTorches(game.time);
   document.body.classList.toggle('has-meat', player.meat > 0);
   document.body.classList.toggle('has-sword', player.hasSword);
   document.body.classList.toggle('flying', player.plane !== null);
+  document.body.classList.toggle('in-water', player.isSwimming);
   document.body.classList.toggle('inked', game.time < player.inkedUntil);
   moveVolcano(volcano, seconds, game.time);
   moveCamera(camera, seconds, step);
   shakeCamera(camera, volcano);
   moveWeather(seconds, game.time, camera.position);
+  moveLandStorms(seconds, game.time, camera.position);
   drawBolts(seconds, camera.position);
   lightTheWorld(seconds);
   moveWater(water, game.time, camera.position);

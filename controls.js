@@ -6,7 +6,8 @@
  * screen is a stick for walking, dragging on the right half turns the view, two fingers there
  * zoom, a button jumps, others strike with the sword and throw meat. In the airplane W and S or
  * the stick give more and less gas, space and shift or two buttons fly higher and lower, and E or
- * the strike button fires. What is pressed on a game controller comes from gamepad.js.
+ * the strike button fires. What is pressed on a game controller comes from gamepad.js, there the
+ * airplane is steered in another way.
  * Walking counts from the view at the moment a key or the stick is pressed (see wantedHeading()
  * in player.js), so one can look around in every direction while she keeps her way.
  */
@@ -20,8 +21,8 @@ const CLICK_WAY = 6;          // pixels: moved farther it is a drag, which turns
 
 const keysDown = new Set();
 const command = {
-  wantsJump: false, wantsBoard: false, wantsThrow: false, wantsStrike: false, turnX: 0, turnY: 0,
-  zoom: 0,
+  wantsJump: false, wantsBoard: false, wantsThrow: false, wantsStrike: false, wantsDive: false,
+  turnX: 0, turnY: 0, zoom: 0,
 };
 const buttonsDown = new Set();  // the buttons on the touch screen that are being pressed
 let pressed = null;             // where and when the mouse was pressed: { x, y, time }
@@ -42,6 +43,9 @@ function listenToControls(canvas) {
       command.wantsJump = true;
       command.wantsBoard ||= !event.repeat;       // on or off the T-Rex, a boat, the airplane
       event.preventDefault();
+    }
+    if (event.code.startsWith('Shift') && !event.repeat) {
+      command.wantsDive = true;                   // where she swims, see dive.js
     }
     if (event.code === 'KeyF' && !event.repeat) {
       command.wantsThrow = true;                  // a leg of meat for the T-Rex
@@ -127,7 +131,7 @@ function listenToControls(canvas) {
   canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 
   for (const [id, ...wishes] of [['jump', 'wantsJump', 'wantsBoard'], ['throw', 'wantsThrow'],
-    ['strike', 'wantsStrike'], ['sink']]) {
+    ['strike', 'wantsStrike'], ['sink', 'wantsDive']]) {
     const button = document.getElementById(id);
     button.addEventListener('pointerdown', (event) => {
       buttonsDown.add(id);
@@ -162,7 +166,9 @@ function showStick() {
 
 /** What to do now. Turning, zooming and jumping count only once. wayKeys names the keys or the
     touch of the stick that steer her: when it changes, her way counts from the view anew.
-    isLooking: the view is being turned by hand just now. */
+    isLooking: the view is being turned by hand just now. wantsBehind: the camera should swing
+    behind her. In the airplane and under water forward is the gas, and lifts says from -1 to 1
+    where the nose should go: down or up. */
 function readCommand(seconds) {
   const isDown = (...codes) => codes.some((code) => keysDown.has(code));
   let forward = (isDown('KeyW') ? 1 : 0) - (isDown('KeyS') ? 1 : 0);
@@ -178,29 +184,34 @@ function readCommand(seconds) {
     isRunning = length > 1.15;            // pushed far beyond the ring
     wayKeys = `stick ${stick.touches}`;
   }
+  const isRising = isDown('Space') || buttonsDown.has('jump');
+  const isSinking = isDown('ShiftLeft', 'ShiftRight') || buttonsDown.has('sink');
+  let lifts = (isRising ? 1 : 0) - (isSinking ? 1 : 0);
   const { held, fresh } = gamepad;
-  if (gamepad.forward !== 0 || gamepad.right !== 0) {
+  const isFlying = player.plane !== null;
+  if (isSteering()) {
+    const wanted = flyWithGamepad();
+    forward = clamp(forward + wanted.gas, -1, 1);
+    right = clamp(right + gamepad.right, -1, 1);
+    lifts = clamp(lifts + wanted.lifts, -1, 1);
+  } else if (gamepad.forward !== 0 || gamepad.right !== 0) {
     ({ forward, right } = gamepad);
     wayKeys = `controller ${gamepad.wayKeys}`;
-  }
-  if (player.plane !== null && (held.has('gas') || held.has('brake'))) {
-    forward = held.has('gas') ? 1 : -1;
   }
   // The arrow keys turn the view
   const turnKeys = (isDown('ArrowRight') ? 1 : 0) - (isDown('ArrowLeft') ? 1 : 0);
   const tiltKeys = (isDown('ArrowDown') ? 1 : 0) - (isDown('ArrowUp') ? 1 : 0);
-  const isLooking = lookers.size > 0 || isDown(...LOOK_KEYS) || gamepad.turn !== 0
-    || gamepad.tilt !== 0;
-  const result = { forward, right, wayKeys, isLooking,
+  const isLooking = lookers.size > 0 || isDown(...LOOK_KEYS) || held.has('look')
+    || gamepad.turn !== 0 || gamepad.tilt !== 0;
+  const result = { forward, right, lifts, wayKeys, isLooking, wantsBehind: gamepad.wantsBehind,
     isRunning: isRunning || held.has('run') || held.has('gas'),
     isFiring: isDown('KeyE') || buttonsDown.has('strike') || held.has('strike')
       || command.wantsStrike,
-    isRising: isDown('Space') || buttonsDown.has('jump') || held.has('jump'),
-    isSinking: isDown('ShiftLeft', 'ShiftRight') || buttonsDown.has('sink') || held.has('run'),
     wantsJump: command.wantsJump || fresh.has('jump'),
-    wantsBoard: command.wantsBoard || fresh.has('jump'),
+    wantsBoard: command.wantsBoard || fresh.has(isFlying ? 'throw' : 'jump'),
     wantsThrow: command.wantsThrow || fresh.has('throw'),
     wantsStrike: command.wantsStrike || fresh.has('strike'),
+    wantsDive: command.wantsDive || fresh.has('run'),
     turnX: command.turnX + (turnKeys + gamepad.turn) * KEY_TURN * seconds,
     turnY: command.turnY + (tiltKeys + gamepad.tilt) * KEY_TILT * seconds, zoom: command.zoom };
   command.turnX = 0;
@@ -210,5 +221,6 @@ function readCommand(seconds) {
   command.wantsBoard = false;
   command.wantsThrow = false;
   command.wantsStrike = false;
+  command.wantsDive = false;
   return result;
 }

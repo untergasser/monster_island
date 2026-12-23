@@ -76,7 +76,7 @@ module.exports = async (browser, check) => {
     hasIntro: !byId('intro').hidden }));
   check('Start begins the game', begun.isRunning && !begun.isPaused && !begun.hasIntro);
 
-  // Walking with the cross, looking with L and R
+  // Walking with the cross
   await browser.run(() => tester.put(30, 1080, Math.PI));
   await push(0, -1);
   await browser.play(1);
@@ -100,16 +100,34 @@ module.exports = async (browser, check) => {
     `${(aside.x - standing.x).toFixed(1)} m`);
   await browser.play(1);
   const ahead = await look();
-  await hold(SMALL.L);
+  // She goes on in her way while R is held and the cross turns the view
+  await push(0, -1);
   await browser.play(0.5);
-  await release(SMALL.L);
-  const left = await look();
+  const before = await look();
   await hold(SMALL.R);
-  await browser.play(1);
+  await browser.play(0.3);
+  await push(-1, 0);
+  await browser.play(0.6);
+  await push(0, -1);
+  await browser.play(0.4);
+  const looking = await look();
   await release(SMALL.R);
-  const right = await look();
-  check('L and R turn the view', left.angle > ahead.angle + 0.7 && right.angle < left.angle - 1.4,
-    `${ahead.angle.toFixed(1)} -> ${left.angle.toFixed(1)} -> ${right.angle.toFixed(1)}`);
+  await push(0, 0);
+  await browser.play(1);
+  const behind = await look();
+  await push(1, 0);
+  await browser.play(0.4);
+  await press(SMALL.L);
+  await browser.play(0.8);
+  const called = await look();
+  await push(0, 0);
+  const awayFromBehind = ({ angle, heading }) => Math.abs(Math.atan2(Math.sin(angle - heading),
+    Math.cos(angle - heading)));
+  check('R and the cross turn the view, let go or with L it is behind her again',
+    awayFromBehind(looking) > 0.9 && looking.pitch < before.pitch - 0.2 && looking.speed > 3.5
+    && Math.abs(looking.heading - before.heading) < 0.05 && awayFromBehind(behind) < 0.05
+    && awayFromBehind(called) < 0.05, `${awayFromBehind(looking).toFixed(1)} rad to the side, then `
+    + `${awayFromBehind(behind).toFixed(2)} and ${awayFromBehind(called).toFixed(2)}`);
 
   // The round buttons
   await browser.run(() => Object.assign(tester, { jumps: 0, wasOnGround: true }));
@@ -133,6 +151,26 @@ module.exports = async (browser, check) => {
   const throwing = await look();
   check('A strikes with the sword, X throws meat', striking.isStriking && striking.meat === 2
     && throwing.meat === 1);
+
+  // Under water the cross steers her like the airplane
+  const depth = () => browser.run(() => (player.dive === null ? 0
+    : waterLevel(player.x, player.z) - player.y));
+  await browser.run(() => {
+    tester.put(40, 1420, 0);
+    player.y = -SWIM_DEPTH;
+  });
+  await browser.play(0.2);
+  await press(SMALL.Y);
+  await push(0, -1);
+  await browser.play(2.5);
+  const deep = await depth();
+  await push(0, 1);
+  await browser.play(2.5);
+  const higher = await depth();
+  await push(0, 0);
+  await browser.run(() => tester.put(30, 1080, Math.PI));
+  check('Y dives, the cross forward goes down, back up', deep > 4 && higher < deep - 1,
+    `${deep.toFixed(1)} m deep, then ${higher.toFixed(1)} m`);
 
   // The map, the pause and the help
   await press(SMALL.select);
@@ -163,26 +201,26 @@ module.exports = async (browser, check) => {
   await browser.play(0.1);
   await press(SMALL.B);
   const inside = await look();
-  await push(0, -1);
+  await hold(SMALL.B);
   await browser.playUntil(() => player.plane.speed > 16.3, 8);
   const rolling = await look();
-  check('in the airplane the hints are for a controller', inside.isInPlane
-    && inside.text.startsWith('Nach oben') && rolling.text.startsWith('B festhalten'),
+  check('in the airplane B gives gas, and the hints are for a controller', inside.isInPlane
+    && inside.text.startsWith('B: schneller') && rolling.text.startsWith('Nach hinten'),
   `${inside.text}, ${rolling.text}`);
-  await hold(SMALL.B);
+  await push(0, 1);
   await browser.play(3);
-  await release(SMALL.B);
   await push(0, 0);
   const climbing = await lookAtPlane();
   await browser.play(3);
   const level = await lookAtPlane();
-  await hold(SMALL.Y);
+  await release(SMALL.B);
+  await push(0, -1);
   await browser.play(1);
-  await release(SMALL.Y);
+  await push(0, 0);
   const sinking = await lookAtPlane();
-  check('B lifts its nose, Y lowers it', !climbing.isRolling && climbing.nose > 0.3
-    && Math.abs(level.nose) < 0.05 && sinking.nose < -0.3, `${climbing.nose.toFixed(2)}, `
-    + `${level.nose.toFixed(2)}, ${sinking.nose.toFixed(2)}`);
+  check('the cross back lifts its nose, forward lowers it', !climbing.isRolling
+    && climbing.nose > 0.3 && Math.abs(level.nose) < 0.05 && sinking.nose < -0.3,
+  `${climbing.nose.toFixed(2)}, ${level.nose.toFixed(2)}, ${sinking.nose.toFixed(2)}`);
   await push(1, 0);
   await browser.play(1.5);
   await push(0, 0);

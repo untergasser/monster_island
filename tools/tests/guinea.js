@@ -1,6 +1,6 @@
 /*
- * The guinea pigs: fed with a dandelion they follow the player, the monsters attack them first, and
- * the Flugsaurier carry them away to their nests (guinea.js, pterosaur.js).
+ * The guinea pigs: fed with a dandelion they follow the player as a group, the monsters attack them
+ * first, and the Flugsaurier carry them away to their nests (guinea.js, pterosaur.js).
  */
 'use strict';
 
@@ -75,6 +75,58 @@ module.exports = async (browser, check) => {
   });
   check('it carries it away to its nest', isGone && wayFromNest < 2,
     `${wayFromNest.toFixed(1)} m from it`);
+  const isThere = await browser.playUntil(() => tester.hunter.hunt.prey.isHidden === false, 10);
+  const wayFromFirst = await browser.run(() => {
+    const { x, z, firstHome } = tester.hunter.hunt.prey;
+    return Math.hypot(x - firstHome.x, z - firstHome.z);
+  });
+  check('the guinea pig is back at its first home at once', isThere && wayFromFirst < 1,
+    `${wayFromFirst.toFixed(1)} m from it`);
   const circles = await browser.playUntil(() => tester.hunter.hunt.state === 'circling', 250);
   check('then it circles in the sky again', circles);
+  const nestlings = await browser.run(() => nestPeaks.map((nest) => tester.all('Flugsaurier')
+    .filter((one) => one.hunt.nest === nest).length));
+  check('two of them share every nest', nestlings.length > 0
+    && nestlings.every((count) => count === 2), nestlings.join(', '));
+
+  // Nine wild ones around her, and dandelions for all of them
+  const following = await browser.run(() => {
+    tester.keepOnly('Meerschweinchen');
+    tester.put(30, 1080, Math.PI);
+    const pigs = tester.all('Meerschweinchen').filter((pig) => pig.fallen === null).slice(0, 9);
+    for (const pig of tester.all('Meerschweinchen')) {
+      pig.pet = false;
+    }
+    for (const pig of pigs) {
+      Object.assign(pig, { x: player.x + 0.8, z: player.z, y: groundHeight(player.x, player.z) });
+      player.dandelions = 1;
+      tester.playUntil(() => false, 0.2);
+      tester.put(player.x, player.z - 2, Math.PI);
+    }
+    return { count: followingPets().length, left: player.dandelions };
+  });
+  check('at most seven follow her, the next one gets no dandelion', following.count === 7
+    && following.left === 1, `${following.count} follow her`);
+  await browser.play(3);
+  await browser.hold('KeyW');
+  await browser.play(3);
+  const group = await browser.run(() => {
+    const pets = followingPets();
+    let [nearest, farthest] = [Infinity, 0];
+    tester.playUntil(() => {
+      for (const pet of pets) {
+        farthest = Math.max(farthest, Math.hypot(pet.x - player.x, pet.z - player.z));
+        for (const other of pets.filter((one) => one !== pet)) {
+          nearest = Math.min(nearest, Math.hypot(pet.x - other.x, pet.z - other.z));
+        }
+      }
+      return false;
+    }, 4);
+    return { nearest, farthest };
+  });
+  await browser.release('KeyW');
+  await browser.draw();
+  check('they run behind her as a group, and none stands inside another', group.nearest > 0.5
+    && group.farthest < 6, `at least ${group.nearest.toFixed(2)} m apart, at most `
+    + `${group.farthest.toFixed(1)} m behind her`);
 };

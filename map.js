@@ -55,6 +55,19 @@ function paintMapBase() {
   pen.fillStyle = '#5d6066';
   pen.fillRect(west, middle - 2, east - west, 4);
 
+  // The pyramid: a golden triangle
+  const [pyramidX, pyramidY] = toMap(PYRAMID.x, PYRAMID.z, MAP_PIXELS);
+  pen.fillStyle = '#f2c14e';
+  pen.strokeStyle = '#6b4a1c';
+  pen.lineWidth = 2;
+  pen.beginPath();
+  pen.moveTo(pyramidX, pyramidY - 13);
+  pen.lineTo(pyramidX + 13, pyramidY + 8);
+  pen.lineTo(pyramidX - 13, pyramidY + 8);
+  pen.closePath();
+  pen.fill();
+  pen.stroke();
+
   // Cave entrances: dark arches
   for (const cave of CAVES) {
     const ends = cave.isOpenAtEnd ? [cave.points[0], cave.points.at(-1)] : [cave.points[0]];

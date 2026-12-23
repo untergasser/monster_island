@@ -1,8 +1,10 @@
 /*
- * The volcano breaks out from time to time: a column of ash rises from the crater and glowing
- * lumps of lava fly in high arcs onto the slopes around it. There they glow for a while, cool
- * down, and at last sink into the ground. While they lie there, one cannot walk through them.
- * Between the eruptions a little steam rises from the crater.
+ * The volcano breaks out from time to time: the lava in the crater rises up to its rim, a column
+ * of ash stands above it, and glowing lumps fly in high arcs onto the slopes around it. There they
+ * glow for a while, cool down, and at last sink into the ground. While they lie there, one cannot
+ * walk through them. Between the eruptions a little steam rises from the crater.
+ * Lava burns the player: at once, and again every ten seconds. In the tunnel to the crater she is
+ * safe, the lava does not flow into it, it only stands in its opening like a wall.
  */
 'use strict';
 
@@ -16,6 +18,12 @@ const MAX_SMOKE = 300;                // puffs of steam, behind the lumps and wh
 const MAX_FLAMES = 50;
 const LUMP_GLOW = 14;                 // seconds that a lump glows after it has landed
 const LUMP_LIFE = 75;                 // seconds until it has sunk into the ground
+const LAVA_RISE = 9;                  // seconds until the lava has risen to the rim ...
+const LAVA_FALL = 14;                 // ... and until it has sunk again after the eruption
+const LAVA_TOP = 288;                 // meters: the rim is a little higher everywhere
+const LAVA_DOME = 8;                  // so much higher it is in the middle: one sees it from below
+const LAVA_WARNING = 6;               // seconds before an eruption the ground in the crater shakes
+const BURN_PAUSE = 10;                // seconds: so often lava costs a heart while one touches it
 
 const volcanoRandom = createRandom(555);
 
@@ -139,6 +147,141 @@ function buildFlameShape() {
   return surface.finish();
 }
 
+// ----- The rising lava -----
+
+/** Where the tunnel opens into the crater, under its arch of stones, and the direction outward. */
+function tunnelMouth() {
+  const { points } = CAVES.find((cave) => cave.name === 'Tunnel zum Vulkan');
+  const [x, z] = points.at(-1);
+  const [beforeX, beforeZ] = points.at(-2);
+  const length = Math.hypot(x - beforeX, z - beforeZ);
+  const [outX, outZ] = [(x - beforeX) / length, (z - beforeZ) / length];
+  return { x: x + outX, z: z + outZ, outX, outZ };
+}
+
+const TUNNEL_MOUTH = tunnelMouth();
+
+/** A round surface of lava, 1 high in its middle and 0 at its edge. */
+function buildLavaDisc(radius) {
+  const RINGS = 8;
+  const SIDES = 64;
+  const places = [];
+  const cooling = [];
+  const corners = [];
+  for (let ring = 0; ring <= RINGS; ring += 1) {
+    const out = ring / RINGS;
+    for (let side = 0; side < SIDES; side += 1) {
+      const around = (side / SIDES) * Math.PI * 2;
+      places.push(Math.cos(around) * out * radius, 1 - out * out, Math.sin(around) * out * radius);
+      cooling.push(0.5 * out);
+      if (ring < RINGS) {
+        const next = (side + 1) % SIDES;
+        const [a, b] = [ring * SIDES + side, ring * SIDES + next];
+        corners.push(a, b, a + SIDES, b, b + SIDES, a + SIDES);
+      }
+    }
+  }
+  const disc = new THREE.BufferGeometry();
+  disc.setAttribute('position', new THREE.Float32BufferAttribute(places, 3));
+  disc.setAttribute('cooling', new THREE.Float32BufferAttribute(cooling, 1));
+  disc.setIndex(corners);
+  return disc;
+}
+
+/** The lava that rises in the crater, and the wall of lava in the opening of the tunnel. */
+function buildRisingLava() {
+  const material = makeLavaMaterial();                                       // see nature.js
+  const surface = new THREE.Mesh(buildLavaDisc(VOLCANO.craterRadius), material);
+  const wall = new THREE.Mesh(buildLavaDisc(8), material);
+  wall.scale.y = 0.3;
+  // It stands upright and looks into the tunnel
+  wall.rotation.set(Math.PI / 2, Math.atan2(-TUNNEL_MOUTH.outX, -TUNNEL_MOUTH.outZ), 0, 'YXZ');
+  surface.visible = false;
+  wall.visible = false;
+  return { surface, wall };
+}
+
+/** How far the crater reaches at a height: down there it is narrower. */
+function craterWidth(height) {
+  const share = clamp((height - VOLCANO.floor) / (VOLCANO.rim - VOLCANO.floor), 0, 1);
+  const along = 0.5 - Math.sin(Math.asin(1 - 2 * share) / 3);                // smoothstep, backward
+  return VOLCANO.craterRadius - 45 * (1 - along);
+}
+
+/** During an eruption the lava rises from the floor of the crater to its rim, then it sinks. */
+function moveLava(data, seconds) {
+  const isErupting = data.eruptionLeft > 0;
+  data.lava = approach(data.lava, isErupting ? 1 : 0,
+    seconds / (isErupting ? LAVA_RISE : LAVA_FALL));
+  const { surface, wall } = data;
+  surface.visible = data.lava > 0;
+  wall.visible = data.lava > 0;
+  if (data.lava === 0) {
+    craterLava.level = -Infinity;
+    return;
+  }
+  const height = lerp(VOLCANO.floor, LAVA_TOP, smoothstep(0, 1, data.lava));
+  Object.assign(craterLava, { level: height, dome: LAVA_DOME * data.lava });
+  const wide = (craterWidth(height) + 2) / VOLCANO.craterRadius;
+  surface.scale.set(wide, craterLava.dome, wide);
+  surface.position.set(VOLCANO.x, height, VOLCANO.z);
+  // The wall in the tunnel comes up from the ground, until it fills the opening
+  const { x, z } = TUNNEL_MOUTH;
+  wall.position.set(x, Math.min(height, VOLCANO.floor + 7) - 8, z);
+}
+
+/** How many meters a place in the tunnel is beyond the wall of lava in its opening, negative
+    before it. Without a wall it is never beyond it. */
+function beyondLavaWall(x, z) {
+  const dx = x - TUNNEL_MOUTH.x;
+  const dz = z - TUNNEL_MOUTH.z;
+  const isThere = craterLava.level > VOLCANO.floor + 0.3 && Math.hypot(dx, dz) < 12;
+  return isThere ? dx * TUNNEL_MOUTH.outX + dz * TUNNEL_MOUTH.outZ : -Infinity;
+}
+
+/** Before an eruption the ground shakes, and who is in the crater is warned. */
+function warnOfEruption(data, time) {
+  const isSoon = data.eruptionLeft <= 0 && data.nextEruption - time < LAVA_WARNING;
+  const distance = Math.hypot(player.x - VOLCANO.x, player.z - VOLCANO.z);
+  const isInside = distance < VOLCANO.craterRadius && player.cave === null && player.plane === null;
+  if (!isSoon || !isInside || !game.isRunning) {
+    return;
+  }
+  data.shake = Math.max(data.shake, 0.22);
+  if (data.warnedOf !== data.eruptions) {
+    data.warnedOf = data.eruptions;
+    showPlaceName('Der Vulkan bricht gleich aus: Schnell in den Tunnel!');
+  }
+}
+
+/** Does the player touch lava: the lava in the crater, the wall of it in the tunnel, a pool on the
+    floor, or a lump that still glows? */
+function touchesLava() {
+  const { x, y, z } = player;
+  if (player.cave !== null) {
+    return beyondLavaWall(x, z) > -0.9;
+  }
+  if (y < lavaLevel(x, z) - 0.2 || (y < VOLCANO.floor + 0.6 && isOnLavaPool(x, z))) {
+    return true;
+  }
+  return volcano.userData.lumpList.some((lump) => lump.landed >= 0 && lump.landed < LUMP_GLOW
+    && Math.hypot(x - lump.x, z - lump.z) < lump.size * 1.05 + BODY_RADIUS + 0.15
+    && y < lump.y + lump.size * 0.8 + 0.2);
+}
+
+/** For every picture: lava costs a heart at once, and then one every ten seconds. */
+function burnInLava(time) {
+  if (!isPlayerThere() || time < player.burnsAgainAt || !touchesLava()) {
+    return;
+  }
+  player.burnsAgainAt = time + BURN_PAUSE;
+  addSparks('fire', player.x, player.y + 0.5, player.z, 18, 2.5);
+  hitPlayer(time, 'lava');
+}
+
+
+// ----- The whole volcano -----
+
 function buildVolcano() {
   const group = new THREE.Group();
   group.name = 'volcano';
@@ -153,11 +296,12 @@ function buildVolcano() {
   flames.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_FLAMES * 3), 3);
   flames.frustumCulled = false;
   flames.count = 0;
-  group.add(lumps, smoke, flames);
+  const { surface, wall } = buildRisingLava();
+  group.add(lumps, smoke, flames, surface, wall);
   group.userData = {
-    lumps, smoke, flames, lumpList: [], ashList: [], smokeList: [], flameList: [],
+    lumps, smoke, flames, surface, wall, lumpList: [], ashList: [], smokeList: [], flameList: [],
     nextEruption: FIRST_ERUPTION, eruptionLeft: 0, eruptions: 0, nextLump: 0, nextPuff: 0,
-    shake: 0,
+    shake: 0, lava: 0, warnedOf: -1,
   };
   return group;
 }
@@ -412,6 +556,9 @@ function moveVolcano(group, seconds, time) {
       data.nextPuff = 1.2 + volcanoRandom();
     }
   }
+  warnOfEruption(data, time);
+  moveLava(data, seconds);
+  burnInLava(time);
   moveLumps(data, seconds);
   data.ashList = movePuffs(data.ashList, seconds);
   data.smokeList = movePuffs(data.smokeList, seconds);

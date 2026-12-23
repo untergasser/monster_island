@@ -128,19 +128,23 @@ module.exports = async (browser, check) => {
   await browser.release('KeyS');
   const stopped = await look();
 
-  // Two monsters come near while she still sits in it, then she gets out
-  await browser.run(() => {
+  // Two monsters come near while she still sits in it, then she gets out. Meanwhile they may have
+  // walked away or fought each other: so they come near once more
+  const bringMonsters = () => browser.run(() => {
     const { x, z } = tester.plane;
-    const [rex] = tester.all('T-Rex');
-    const [antenna] = tester.all('Antennenmonster');
-    for (const [monster, aside] of [[rex, 7], [antenna, 12]]) {
+    const monsters = ['T-Rex', 'Antennenmonster'].map((name) =>
+      tester.all(name).find((one) => one.fallen === null));
+    monsters.forEach((monster, number) => {
+      const aside = [7, 12][number];
       Object.assign(monster, { x, z: z + aside, y: groundHeight(x, z + aside), homeX: x,
         homeZ: z + aside });
-    }
+    });
     tester.heal();
   });
+  await bringMonsters();
   await browser.play(12);
   const hitsInside = await browser.run(() => tester.hits.length);
+  await bringMonsters();
   await browser.press('Space');
   await browser.play(0.1);
   const outside = await browser.run(() => ({ isIn: player.plane !== null,

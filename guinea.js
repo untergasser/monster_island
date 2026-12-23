@@ -1,12 +1,13 @@
 /*
  * The guinea pigs live on the meadows, many of them, in five colors. Dandelions grow near them:
  * the player picks them up by walking over them. A guinea pig that she meets with a dandelion
- * eats it and follows her, and it fights the monsters first: they rather attack it than her
+ * eats it and follows her. At most seven do so, side by side in a group that runs behind her, and
+ * they fight the monsters first: those rather attack a guinea pig than her
  * (see findEnemy() and playerOrPet() in shots.js). A guinea pig has one life: it is lost after
  * as many hits as would cost the player a heart (HIT_RULES in player.js). It does not go into
  * caves, it waits outside. In the airplane those near her come along, nobody can hurt them there.
- * The Flugsaurier carry guinea pigs away to their nests (pterosaur.js). After some minutes such a
- * guinea pig crawls out of the ground where it was caught, and is wild.
+ * The Flugsaurier carry guinea pigs away to their nests (pterosaur.js). There such a guinea pig
+ * vanishes, and it crawls out of the ground where it lived at first, and is wild.
  */
 'use strict';
 
@@ -16,11 +17,14 @@ const DANDELION_BACK = 60;        // seconds until a picked dandelion grows ther
 const MOST_DANDELIONS = 5;        // she can carry so many
 const DANDELION_SEEN = 75;        // meters: farther away they are not drawn
 const MOST_DANDELIONS_SEEN = 60;
-const PET_RUN = 6;                // meters per second: so fast a guinea pig follows her
+const MOST_PETS = 7;              // so many guinea pigs follow her
+const PET_RUN = 8.6;              // meters per second: so fast they can follow her
+const PET_ROOM = 0.72;            // meters: so far apart they stay from each other
+const GROUP_BEHIND = 2.3;         // meters from her to the middle of the group
 const PET_FIGHT = 12;             // meters from her: monsters so near are fought
 const PET_BLOW = 1.5;             // seconds between two blows of a guinea pig
 const PET_BOARDING = 20;          // meters from her: so near guinea pigs get into the airplane too
-const GUINEA_BACK = 180;          // seconds until a guinea pig that was carried away is back
+const GUINEA_BACK = 3;            // seconds until one that vanished in a nest is at its home again
 const CRAWL_TIME = 2.5;           // seconds in which it crawls out of the ground
 const DROP_SPEED = 13;            // meters per second: a guinea pig does not fall faster
 
@@ -138,16 +142,19 @@ function canBeCaught(creature) {
     && !creature.snatchedBy && !creature.isAboard && !(creature.crawling > 0);
 }
 
-/** A Flugsaurier has it in its claws. */
+/** A Flugsaurier has it in its claws. If it drops the guinea pig somewhere else, that one may stay
+    there: therefore its first home is remembered. */
 function beCaught(creature, hunter) {
+  creature.firstHome ??= { x: creature.homeX, z: creature.homeZ };
   Object.assign(creature, { snatchedBy: hunter, wasPet: creature.pet === true, pet: false,
-    heldBy: null, caughtX: creature.x, caughtZ: creature.z });
+    heldBy: null });
 }
 
 /** The Flugsaurier lets it fall. It survives that, and follows the player again if it did so
     before. */
 function dropGuineaPig(creature) {
-  Object.assign(creature, { snatchedBy: null, pet: creature.wasPet });
+  const isWanted = creature.wasPet && followingPets().length < MOST_PETS;
+  Object.assign(creature, { snatchedBy: null, pet: isWanted });
   flingCreature(creature, 0, 0);
   Object.assign(creature.flung, { speedY: 0, isDropped: true });
 }
@@ -166,20 +173,18 @@ function landGuineaPig(creature, { isDropped }, time) {
   }
 }
 
-/** Carried away to a nest: gone, until it crawls out of the ground again. */
+/** Carried away to a nest: there it vanishes, until it crawls out of the ground again. */
 function loseGuineaPig(creature, time) {
   Object.assign(creature, { isHidden: true, pet: false, snatchedBy: null, heldBy: null,
     lostAt: time, hits: {} });
 }
 
-/** It crawls out of the ground where the Flugsaurier has caught it, and lives there from now on. */
+/** It crawls out of the ground where it lived at first, and lives there again. */
 function crawlOut(creature, seconds) {
   if (creature.isHidden) {
-    const { caughtX: x, caughtZ: z } = creature;
-    Object.assign(creature, { x, z, isHidden: false, crawling: CRAWL_TIME, speed: 0 });
-    if (onLand(x, z)) {
-      Object.assign(creature, { homeX: x, homeZ: z });
-    }
+    const { x, z } = creature.firstHome;
+    Object.assign(creature, { x, z, homeX: x, homeZ: z, isHidden: false, crawling: CRAWL_TIME,
+      speed: 0 });
   }
   creature.crawling = Math.max(0, creature.crawling - seconds);
   const below = creature.crawling / CRAWL_TIME;
@@ -266,8 +271,51 @@ function foeNearPlayer(pig) {
   return best;
 }
 
-/** A guinea pig that follows her: it fights monsters near her, else it runs behind her. While
-    she is in a cave or in the plane, it waits. */
+/** The middle of the group that follows her. She drags it along like a cart: so the group does not
+    swing around when she only turns. heading: the way from there to her. */
+const petGroup = { x: 0, z: 0, heading: 0, time: -1, toldAt: -100 };
+
+/** The places in the group from its middle: [to the side, ahead], in meters. */
+const GROUP_PLACES = [[-0.4, 0.75], [0.4, 0.75], [0, 0], [-0.8, 0], [0.8, 0], [-0.4, -0.75],
+  [0.4, -0.75]];
+
+/** Once in every picture: she drags the group along. Behind a horse it keeps more distance. */
+function dragGroup(time) {
+  if (petGroup.time === time) {
+    return;
+  }
+  petGroup.time = time;
+  const behind = GROUP_BEHIND + (player.riding === null ? 0 : player.riding.box[2] / 2);
+  const dx = player.x - petGroup.x;
+  const dz = player.z - petGroup.z;
+  const distance = Math.hypot(dx, dz);
+  if (distance > behind) {
+    petGroup.heading = Math.atan2(dx, dz);
+    petGroup.x = player.x - (dx / distance) * behind;
+    petGroup.z = player.z - (dz / distance) * behind;
+  }
+}
+
+/** No two of them stand inside each other: they push each other aside and make room for her. */
+function keepApart(creature, pets) {
+  for (const other of [player, ...pets]) {
+    const dx = creature.x - other.x;
+    const dz = creature.z - other.z;
+    const distance = Math.hypot(dx, dz);
+    const isInAir = other.heldBy || other.snatchedBy || other.flung;
+    if (other === creature || distance >= PET_ROOM || isInAir) {
+      continue;
+    }
+    const angle = distance > 0.01 ? Math.atan2(dx, dz) : creature.index;
+    const push = (PET_ROOM - distance) * 0.5;
+    creature.x += Math.sin(angle) * push;
+    creature.z += Math.cos(angle) * push;
+  }
+  creature.y = Math.max(creature.y, standHeight(creature));
+}
+
+/** A guinea pig that follows her: it fights monsters near her, else it runs to its place in the
+    group behind her. While she is in a cave or in the plane, it waits. */
 function followPlayer(creature, seconds, time) {
   if (player.cave !== null || player.plane !== null) {
     creature.speed = lerp(creature.speed, 0, Math.min(1, seconds * 6));
@@ -282,10 +330,16 @@ function followPlayer(creature, seconds, time) {
       Object.assign(creature, { x: place.x, z: place.z, y: groundHeight(place.x, place.z) });
     }
   }
+  dragGroup(time);
+  const pets = followingPets();
+  keepApart(creature, pets);
   const foe = foeNearPlayer(creature);
-  let goalX = player.x - Math.sin(player.heading) * (2 + (creature.index % 4) * 0.8);
-  let goalZ = player.z - Math.cos(player.heading) * (2 + (creature.index % 4) * 0.8);
-  let near = 1;
+  const [side, ahead] = GROUP_PLACES[pets.indexOf(creature) % GROUP_PLACES.length];
+  const cos = Math.cos(petGroup.heading);
+  const sin = Math.sin(petGroup.heading);
+  let goalX = petGroup.x + cos * side + sin * ahead;
+  let goalZ = petGroup.z - sin * side + cos * ahead;
+  let near = 0.2;
   if (foe !== null) {
     goalX = foe.x;
     goalZ = foe.z;
@@ -293,7 +347,8 @@ function followPlayer(creature, seconds, time) {
   }
   const dx = goalX - creature.x;
   const dz = goalZ - creature.z;
-  if (Math.hypot(dx, dz) < near) {
+  const away = Math.hypot(dx, dz);
+  if (away < near) {
     creature.speed = lerp(creature.speed, 0, Math.min(1, seconds * 6));
     creature.rest = foe === null ? 1 : 0;
     if (foe !== null) {
@@ -307,9 +362,26 @@ function followPlayer(creature, seconds, time) {
     }
     return;
   }
-  turnToward(creature, Math.atan2(dx, dz), seconds * 8);
+  turnToward(creature, Math.atan2(dx, dz), seconds * 10);
   creature.rest = 0;
-  stepAhead(creature, seconds, PET_RUN, (x, z) => isDry(x, z));
+  // Near its place it gets slower, so that it does not run past it
+  const speed = foe === null ? Math.min(PET_RUN, away * 5) : PET_RUN;
+  stepAhead(creature, seconds, speed, (x, z) => isDry(x, z));
+}
+
+/** She meets a wild guinea pig and has a dandelion: it eats that and follows her, if there are not
+    enough already. */
+function eatDandelion(creature, time) {
+  if (followingPets().length >= MOST_PETS) {
+    if (time > petGroup.toldAt + 20) {
+      petGroup.toldAt = time;
+      showPlaceName('Mehr als sieben Meerschweinchen folgen dir nicht');
+    }
+    return;
+  }
+  player.dandelions -= 1;
+  creature.pet = true;
+  creature.hits = {};
 }
 
 /** For every update of a guinea pig: in the airplane, carried away, in the jaws of a plant, lost,
@@ -326,8 +398,8 @@ function moveGuinea(creature, seconds, time) {
     return;
   }
   if (creature.heldBy) {
-    const [x, y, z] = plantMouth(creature.heldBy);
-    Object.assign(creature, { x, y: y - 0.3, z, speed: 0 });
+    const [x, y, z] = placeInPlant(creature.heldBy, creature, time - creature.heldAt, 0.3);
+    Object.assign(creature, { x, y, z, speed: 0 });
     return;
   }
   if (creature.crawling > 0 || creature.isHidden) {
@@ -343,10 +415,7 @@ function moveGuinea(creature, seconds, time) {
   const isNear = Math.hypot(player.x - creature.x, player.z - creature.z) < 1.5
     && Math.abs(player.y - creature.y) < 2;
   if (isNear && player.dandelions > 0 && game.isRunning) {
-    player.dandelions -= 1;
-    creature.pet = true;                 // it eats the dandelion and follows her
-    creature.hits = {};
-    return;
+    eatDandelion(creature, time);
   }
   walkAround(creature, seconds);
 }

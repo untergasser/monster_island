@@ -35,6 +35,11 @@ const DESERT = { x: -790, z: 330, radius: 470 };
 const JUNGLE = { x: 820, z: 330, radius: 480 };
 const CAVE_HILL = { x: -560, z: -60, radius: 160, height: 110 };
 
+/** The pyramid in the desert: its middle, half its width, its height, and how high the ground
+    around it is. The middle lies on a corner of the large triangles of the ground (see world.js),
+    so that its sides are flat from far away too. Its stones and its door are in pyramid.js. */
+const PYRAMID = { x: -704, z: 212, half: 48, height: 57.6, level: 12 };
+
 /** Table mountains in the desert: flat on top, with steep walls of layered sandstone. */
 const MESAS = [
   { x: -930, z: 210, radius: 70, height: 58 },
@@ -709,6 +714,15 @@ function lakeAt(x, z) {
   return null;
 }
 
+/** The lava in the crater of the volcano: how high it stands at the wall, and how much higher in
+    the middle. It only rises during an eruption, see volcano.js. */
+const craterLava = { level: -Infinity, dome: 0 };
+
+function lavaLevel(x, z) {
+  const share = Math.hypot(x - VOLCANO.x, z - VOLCANO.z) / VOLCANO.craterRadius;
+  return share < 1 ? craterLava.level + craterLava.dome * (1 - share * share) : -Infinity;
+}
+
 /** The height of the water surface at x, z: of a lake, the river or the sea. Where the ground is
     higher, there is no water. */
 function waterLevel(x, z) {
@@ -720,7 +734,7 @@ function waterLevel(x, z) {
   if (river !== null && river.distance < river.width / 2 + 3) {
     return river.level;
   }
-  return 0;
+  return Math.max(0, lavaLevel(x, z));                    // one floats on lava as on water
 }
 
 /** Dry land: the ground is above the water. */
@@ -761,7 +775,21 @@ const CAVES = [
       [-600, -545, 4.5, 6],
     ],
   },
+  {
+    name: 'Grab der Mumie',
+    isOpenAtEnd: false,
+    isTomb: true,                         // hewn into the pyramid, only the Mumie lives there
+    points: [
+      [PYRAMID.x, PYRAMID.z + 44, 3, 5], [PYRAMID.x, PYRAMID.z + 34, 3, 5],
+      [PYRAMID.x, PYRAMID.z + 24, 3, 5], [PYRAMID.x, PYRAMID.z + 15, 3.4, 5.5],
+      [PYRAMID.x, PYRAMID.z + 8, 7.5, 8], [PYRAMID.x, PYRAMID.z, 10, 10.5],
+      [PYRAMID.x, PYRAMID.z - 9, 9, 9.5],
+    ],
+  },
 ];
+
+/** The caves in the mountains and hills, where monsters live: all but the tomb. */
+const WILD_CAVES = CAVES.filter((cave) => !cave.isTomb);
 
 const ROCK_LENGTH = 40;       // so far a rock wall covers the start of every cave
 const PORTAL = 4;             // the tunnel reaches this far out of the rock, see withPortals()
@@ -772,7 +800,18 @@ function landscapeHeight(x, z) {
   let height = shapeLakes(naturalHeight(x, z), x, z);
   height = shapeRiverValley(height, river, x, z);
   height = cutRiverBed(height, river);
-  return shapeRunway(shapeStartField(height, x, z), x, z);
+  return shapePyramid(shapeRunway(shapeStartField(height, x, z), x, z), x, z);
+}
+
+/** The pyramid stands on flat ground, with four even sides. */
+function shapePyramid(height, x, z) {
+  const { half, level } = PYRAMID;
+  const out = Math.max(Math.abs(x - PYRAMID.x), Math.abs(z - PYRAMID.z));
+  if (out > half + 70) {
+    return height;
+  }
+  return lerp(level, height, smoothstep(half + 14, half + 70, out))
+    + PYRAMID.height * Math.max(0, 1 - out / half);
 }
 
 /** Floor heights: closed caves go down a little, the tunnel rises evenly to its other end. */
@@ -786,7 +825,7 @@ function placeCaves() {
     }
     const total = lengths.at(-1);
     const [x, z] = cave.points[0];
-    const entrance = landscapeHeight(x, z);
+    const entrance = cave.isTomb ? PYRAMID.level : landscapeHeight(x, z);
     const [ex, ez] = cave.points.at(-1);
     const exit = cave.isOpenAtEnd ? landscapeHeight(ex, ez) : entrance - 0.03 * total;
     cave.lengths = lengths;
@@ -823,7 +862,7 @@ for (const cave of CAVES) {
 /** Raises the ground over the first meters of every cave, so that its entrance is in a wall.
     The same at the other end of a cave that is open there. */
 function rockOverEntrance(x, z, height) {
-  for (const cave of CAVES) {
+  for (const cave of WILD_CAVES) {
     if (!isNearCave(cave, x, z)) {
       continue;
     }
@@ -882,14 +921,24 @@ function withPortals(cave) {
   return { points, floors };
 }
 
+/** The way through the side of the pyramid, up to where its tomb begins. */
+function isInTombDoor(x, z) {
+  return Math.abs(x - PYRAMID.x) < 5 && z > PYRAMID.z + PYRAMID.half - 4.1
+    && z < PYRAMID.z + PYRAMID.half + 1;
+}
+
 /** The ground everywhere, computed exactly: flat places before the caves and rock walls around
     their entrances included. The game uses the faster groundHeight(). */
 function exactHeight(x, z) {
   let height = landscapeHeight(x, z);
+  if (isInTombDoor(x, z)) {
+    height = PYRAMID.level;
+  }
   for (const flat of FLAT_PLACES) {
     const dx = x - flat.x;
     const dz = z - flat.z;
-    if (Math.abs(dx) > flat.radius + 14 || Math.abs(dz) > flat.radius + 14) {
+    const isFar = Math.abs(dx) > flat.radius + 14 || Math.abs(dz) > flat.radius + 14;
+    if (isFar || flat.cave.isTomb) {
       continue;
     }
     const share = smoothstep(flat.radius + 14, flat.radius, Math.hypot(dx, dz));
@@ -1008,7 +1057,9 @@ function floorAt(x, y, z) {
   if (isBelow || isAtEntrance) {
     return { height: inCave.floor, cave: inCave };
   }
-  return { height: outside, cave: null };
+  // Right where the rock begins there is no sill to stumble over
+  const isSill = y < inCave.floor + 1.2 && outside > inCave.floor;
+  return { height: isSill ? inCave.floor : outside, cave: null };
 }
 
 
@@ -1017,7 +1068,7 @@ if (typeof module !== 'undefined') {
   module.exports = {
     ISLAND_RADIUS, ISLAND_MIDDLE, GROUND_SIZE, GROUND_WEST, GROUND_NORTH, GROUND_CELL, VOLCANO,
     LAGOON, CAVE_HILL, CAVES, PORTAL, LAKES, PLATEAU, HIGHLAND, RIVER, RUNWAY, START_FIELD, START,
-    DESERT, JUNGLE, SNOW_RANGE, MESAS, SNOW_LINE, TREE_LINE, groundHeight, exactHeight,
+    DESERT, JUNGLE, PYRAMID, SNOW_RANGE, MESAS, SNOW_LINE, TREE_LINE, groundHeight, exactHeight,
     naturalHeight, landscapeHeight, steepness, findInCave, floorAt, withPortals, insideOfCoast,
     outsideOfHighland, forestShare, desertShare, jungleShare, waterLevel, riverAt, lakeAt,
     measureGround, surfaceHeight, createRandom, smoothstep, clamp, lerp, fractalNoise, hash,

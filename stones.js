@@ -373,7 +373,7 @@ const colorOfCrystal = (crystal) => CRYSTAL_COLORS[Math.floor(crystal.shade
 function findCrystals() {
   const random = createRandom(9);
   const things = [];
-  for (const cave of CAVES) {
+  for (const cave of WILD_CAVES) {
     const isCrystalCave = cave.name === 'Kristallhöhle';
     for (let i = 0; i < cave.points.length - 1; i += 1) {
       const [ax, az, width] = cave.points[i];
@@ -409,6 +409,15 @@ function addCrystalLight(x, y, z, color) {
       color.r += r * light;
       color.g += g * light;
       color.b += b * light;
+    }
+  }
+  for (const torch of TORCHES) {                                    // in the tomb, see pyramid.js
+    const distance = Math.hypot(torch.x - x, torch.y - y, torch.z - z);
+    if (distance < 11) {
+      const light = (0.95 * (1 - distance / 11) ** 2) / (0.7 + distance * 0.2);
+      color.r += light;
+      color.g += 0.62 * light;
+      color.b += 0.25 * light;
     }
   }
   return color;

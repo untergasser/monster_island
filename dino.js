@@ -32,7 +32,7 @@ function uncurlOf(whipping) {
 
 /** Every Dunkeldino begins in a cave, at some place along its tunnel. */
 function startInCave(creature, number) {
-  const cave = CAVES[number % CAVES.length];
+  const cave = WILD_CAVES[number % WILD_CAVES.length];
   creature.dino = { state: 'cave', cave, along: 15 + dinoRandom() * (cave.lengths.at(-1) - 25),
     direction: dinoRandom() < 0.5 ? -1 : 1, nextWhip: 0, reach: WHIP_REACH, goalX: 0, goalZ: 0,
     timer: 0, facedAt: -Infinity };

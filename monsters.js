@@ -301,10 +301,10 @@ function buildLightningMan(variant, isNear) {
   light.flat(bolt, 0.03, '#fff27a', [0, 1.43, skin.front(0, 1.43, 1) + 0.035], [-0.05, 0, 0],
     [1.15, 1.15, 1], 0.012);
   addEyes(figure, head, { middle: [0, 2.035, 0.205], apart: 0.11, size: 0.088, turn: 0.3,
-    look: [-0.12, 0], iris: '#ffa51f', lid: '#f07cc8', open: 0.5, angry: -0.3 });
+    look: [-0.12, 0], iris: '#ffa51f', lid: '#f07cc8', open: 0.5, angry: 0.35 });
   const face = figure.shapes(head, 'wet');
-  addMouth(face, (x, y) => skin.front(x, y, 1), { middle: [0, 1.875], width: 0.2, smile: -0.35,
-    open: 0.24, teeth: 0.75 });
+  addMouth(face, (x, y) => skin.front(x, y, 1), { middle: [0, 1.87], width: 0.21, smile: 0.35,
+    open: 0.32, teeth: 0.6 });
   return figure.finish(0.45);
 }
 
@@ -689,21 +689,37 @@ function addSpear(shapes, x, z, low, size) {
 
 // ----- Fleischfressende Pflanze -----
 
+/** The stem of the plant, from its root to its head. */
+const PLANT_STEM = [[0, 0.2, 0], [0.045, 0.5, 0], [0.065, 0.8, 0], [0.04, 1.1, 0],
+  [0.01, 1.4, 0.02], [0, 1.65, 0.04], [0, 1.85, 0.05]];
+/** So far each bone of the stem turns forward, and at last the head, when the plant bends down to
+    somebody: right in front of it, and as far away as it can reach. */
+const PLANT_BENDS = [[-0.97, 0.15], [0.68, 0.39], [0.68, 0.39], [0.68, 0.39], [0.68, 0.39],
+  [0.68, 0.39], [-0.86, -0.52]];
+
 /** A thick green stem on a brown root. Its head is a flower like a tulip with two jaws: petals
-    with teeth along their edges, white spots, eyes above. The upper jaw opens and shuts. */
+    with teeth along their edges, white spots, eyes above. It bends down and swallows somebody, who
+    then sticks in its stem: there it gets thick (see plant.js). */
 function buildPlant(headColor, spotColor, isNear) {
   const figure = new Figure(isNear);
   const green = '#4aa33f';
   const dark = new THREE.Color('#2f7a2c');
   const root = figure.bone('ground', [0, 0, 0]);
-  const stem = figure.chain('stem', [[0, 0.2, 0], [0.06, 0.8, 0], [0, 1.35, 0.03], [0, 1.85, 0.2]],
-    root);
-  moves(stem[0], 'wave', 'z', 0.05, 0, 1.1);
-  moves(stem[1], 'wave', 'z', 0.06, 0.6, 1.1);
-  moves(stem[2], 'wave', 'x', 0.05, 1.3, 1.4);
-  const lower = figure.bone('lowerJaw', [0, 1.83, 0.08], stem[2]);
-  const upper = figure.bone('upperJaw', [0, 1.93, -0.02], stem[2]);
-  moves(upper, 'wave', 'x', 0.42, 0, 2.2, { isOpening: true });
+  const stem = figure.chain('stem', PLANT_STEM, root);
+  const head = figure.bone('head', PLANT_STEM.at(-1), stem.at(-1));
+  [...stem, head].forEach((bone, k) => {
+    moves(bone, 'wave', k < 3 ? 'z' : 'x', 0.03, k * 0.5, 1.1, { bends: PLANT_BENDS[k] });
+  });
+  // Bones that make the stem thick, one above the other, and the slit that her sword cuts into it
+  const thick = [0.65, 0.95, 1.25, 1.55].map((y, k) => {
+    const bone = figure.bone('thick', [0.055 - 0.015 * k, y, 0], stem[k + 1]);
+    return moves(bone, 'swell', 'y', 1.45, 0, 1, { height: y });
+  });
+  const slit = moves(figure.bone('slit', [0.055, 0.82, 0.1], thick[0]), 'cut', 'y', 1);
+  const lower = figure.bone('lowerJaw', [0, 1.83, 0.08], head);
+  const upper = figure.bone('upperJaw', [0, 1.93, -0.02], head);
+  moves(lower, 'wave', 'x', 0, 0, 1, { opens: 0.5 });
+  moves(upper, 'wave', 'x', 0.42, 0, 2.2, { opens: -1.15 });
 
   const wood = figure.clay({ cell: 0.05, melt: 0.09, feel: 'wood' });
   wood.ball(root, [0, 0.1, 0], [0.26, 0.17, 0.26], '#8b5a2b');
@@ -714,23 +730,27 @@ function buildPlant(headColor, spotColor, isNear) {
     wood.tube(root, [[x * 0.12, 0.13, z * 0.12], [x * 0.3, 0.09, z * 0.3],
       [x * long, -0.03, z * long]], [0.1, 0.065, 0.02], '#7d4f25');
   }
-  const plant = figure.clay({ cell: 0.045, melt: 0.08, feel: 'skin' });
-  plant.tube([stem[0], stem[1], stem[2]], [[0, 0.18, 0], [0.07, 0.8, 0], [0, 1.35, 0.02],
-    [0, 1.8, 0.05]], [0.125, 0.095, 0.085, 0.1], green);
+  const plant = figure.clay({ cell: 0.045, melt: 0.08, bend: 0.03, feel: 'skin' });
+  plant.tube(stem, PLANT_STEM, [0.125, 0.105, 0.097, 0.092, 0.088, 0.092, 0.1], green,
+    { joint: 0.5 });
+  for (const bone of thick) {
+    plant.ball(bone, bone.place, [0.108, 0.33, 0.108], green, { melt: 0.03 });
+  }
   plant.paint((x, y, z, normal, color) => {
     // Light and dark lines along the stem
     const angle = Math.atan2(x - 0.04 * Math.sin(y * 2.4), z);
     color.lerp(dark, 0.45 * smoothstep(0.1, 0.9, Math.sin(angle * 7)));
   });
-  const thorns = figure.shapes(stem[1], 'horn');
   for (let k = 0; k < 7; k += 1) {
     const angle = k * 2.4;
     const y = 0.82 + k * 0.075;
     const middle = 0.07 - (y - 0.8) * 0.13;
     const [x, z] = [Math.sin(angle), Math.cos(angle)];
-    thorns.tube([[middle + x * 0.07, y, z * 0.07], [middle + x * 0.13, y + 0.012, z * 0.13],
+    const thorn = figure.shapes(thick[y < 1.1 ? 1 : 2], 'horn');
+    thorn.tube([[middle + x * 0.07, y, z * 0.07], [middle + x * 0.13, y + 0.012, z * 0.13],
       [middle + x * 0.165, y + 0.045, z * 0.165]], 0.022, '#c9d98a', 0.003);
   }
+  addSlit(figure.shapes(slit, 'wet'), slit.place);
   // Large leaves at the foot, bent like a bowl
   const leaves = figure.shapes(root, 'skin');
   for (const [angle, long, lift] of [[1.3, 0.62, 0.5], [-1.2, 0.66, 0.55], [2.7, 0.5, 0.42],
@@ -739,7 +759,7 @@ function buildPlant(headColor, spotColor, isNear) {
   }
 
   // A collar of pointed petals behind the head, as on a tulip
-  const petals = figure.shapes(stem[2], 'skin');
+  const petals = figure.shapes(head, 'skin');
   for (let k = 0; k < 9; k += 1) {
     addPetal(petals, [0, 1.86, 0.0], (k / 9) * Math.PI * 2, 0.5, headColor);
   }
@@ -794,8 +814,22 @@ function buildPlant(headColor, spotColor, isNear) {
   tongue.tube(lower, [[0, 1.74, 0.15], [0, 1.76, 0.4], [0.02, 1.8, 0.64], [0.03, 1.775, 0.78]],
     [0.1, 0.12, 0.1, 0.05], '#ff7396');
   addEyes(figure, upper, { middle: [0, 2.17, 0.52], apart: 0.145, size: 0.1, turn: 0.35,
-    look: [-0.08, -0.12], iris: '#7ab02c', lid: headColor, open: 0.55, angry: -0.25 });
+    look: [-0.08, -0.12], iris: '#7ab02c', lid: headColor, open: 0.55, angry: 0.3 });
   return figure.finish(0.42);
+}
+
+/** A slit in the stem of the plant, dark red inside, with a light edge. place: its middle. */
+function addSlit(shapes, [middleX, middleY, middleZ]) {
+  shapes.sheet(12, 6, '#5a0f1e', {
+    at: (u, v) => {
+      const x = v * 0.045 * Math.sin(Math.PI * u) ** 0.7;
+      return [middleX + x, middleY + (u - 0.5) * 0.46, middleZ + 0.012 - 5 * x * x];
+    },
+    thick: () => 0.004,
+    paint: (u, v, color) => {
+      color.lerp(new THREE.Color('#c4e58a'), smoothstep(0.55, 0.8, Math.abs(v)));
+    },
+  });
 }
 
 /** A pointed petal that stands out from place and bends back at its tip. */

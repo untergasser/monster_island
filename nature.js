@@ -11,7 +11,7 @@
 // ----- Where trees, bushes and stones are -----
 
 /** Not in front of a cave, where the way must stay free, not on the meadow at the start, not on the
-    runway and not at the nests of the Flugsaurier. */
+    runway, not at the nests of the Flugsaurier and not on the pyramid. */
 function isFree(x, z) {
   for (const cave of CAVES) {
     const [entranceX, entranceZ] = cave.points[0];
@@ -26,7 +26,10 @@ function isFree(x, z) {
     }
   }
   const isAtNest = nestPeaks.some((nest) => Math.hypot(x - nest.x, z - nest.z) < 10);
-  return outsideOfBox(x, z, START_FIELD, 30) > 0 && !isInFlightWay(x, z) && !isAtNest;
+  const isAtPyramid = Math.max(Math.abs(x - PYRAMID.x), Math.abs(z - PYRAMID.z))
+    < PYRAMID.half + 12;
+  return outsideOfBox(x, z, START_FIELD, 30) > 0 && !isInFlightWay(x, z) && !isAtNest
+    && !isAtPyramid;
 }
 
 /** The first of the kinds whose chances, added up, are larger than chance, or null.
@@ -206,7 +209,7 @@ function findPlaces() {
 function findEntranceRocks() {
   const random = createRandom(31);
   const things = [];
-  for (const cave of CAVES) {
+  for (const cave of WILD_CAVES) {
     const openings = [[cave.points[0], cave.points[1], cave.floors[0]]];
     if (cave.isOpenAtEnd) {
       openings.push([cave.points.at(-1), cave.points.at(-2), cave.floors.at(-1)]);
@@ -873,27 +876,52 @@ function makeLavaMaterial() {
   return material;
 }
 
+/** The pools of lava on the floor of the crater: their middle, their radius, how long they are
+    along z, and a number for their wavy edge. */
+function findLavaPools() {
+  const random = createRandom(13);
+  const pools = [];
+  for (let number = 0; number < 5; number += 1) {
+    const angle = random() * Math.PI * 2;
+    const distance = 8 + random() * 45;
+    pools.push({ number, x: VOLCANO.x + distance * Math.cos(angle),
+      z: VOLCANO.z + distance * Math.sin(angle), radius: 5 + random() * 8,
+      long: 0.75 + random() * 0.5 });
+  }
+  return pools;
+}
+
+const LAVA_POOLS = findLavaPools();
+
+/** How far the edge of a pool is from its middle in a direction, as a share of its radius. */
+function poolWave({ number }, around) {
+  return 0.85 + 0.5 * (spaceNoise(Math.cos(around) * 1.6 + 9, number,
+    Math.sin(around) * 1.6 + 9, 14) - 0.35);
+}
+
+/** Is there a pool of lava at this place? Its cold edge does not count. */
+function isOnLavaPool(x, z) {
+  return LAVA_POOLS.some((pool) => {
+    const dx = x - pool.x;
+    const dz = (z - pool.z) / pool.long;
+    return Math.hypot(dx, dz) < 0.88 * pool.radius * poolWave(pool, Math.atan2(dz, dx));
+  });
+}
+
 /** Pools of glowing lava on the floor of the crater, each with a wavy edge. */
 function buildLava() {
   const SIDES = 36;
   const RINGS = [0, 0.55, 0.85, 1];
-  const random = createRandom(13);
   const places = [];
   const cooling = [];
   const corners = [];
-  for (let pool = 0; pool < 5; pool += 1) {
-    const angle = random() * Math.PI * 2;
-    const distance = 8 + random() * 45;
-    const x = VOLCANO.x + distance * Math.cos(angle);
-    const z = VOLCANO.z + distance * Math.sin(angle);
-    const radius = 5 + random() * 8;
-    const long = 0.75 + random() * 0.5;
+  for (const pool of LAVA_POOLS) {
+    const { x, z, radius, long } = pool;
     const first = places.length / 3;
     for (const ring of RINGS) {
       for (let side = 0; side < SIDES; side += 1) {
         const around = (side / SIDES) * Math.PI * 2;
-        const wave = 0.85 + 0.5 * (spaceNoise(Math.cos(around) * 1.6 + 9, pool,
-          Math.sin(around) * 1.6 + 9, 14) - 0.35);
+        const wave = poolWave(pool, around);
         places.push(x + Math.cos(around) * radius * ring * wave, VOLCANO.floor + 0.1,
           z + Math.sin(around) * radius * ring * wave * long);
         cooling.push(ring);

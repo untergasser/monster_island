@@ -278,7 +278,8 @@ body:not(.flying) #strike .fire {
   touch-action: none;
 }
 
-.touch.flying #sink {
+.touch.flying #sink,
+.touch.in-water #sink {
   display: block;
 }
 
@@ -445,6 +446,7 @@ body:not(.flying) #strike .fire {
 }
 
 #helpText table {
+  align-self: start;
   width: 100%;
   border-collapse: collapse;
 }

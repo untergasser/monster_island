@@ -54,13 +54,19 @@ module.exports = async (browser, check) => {
     player.hasSword = true;
   });
   const isCaught = await browser.playUntil(() => player.caught === tester.plant, 10);
-  await browser.play(1);
-  await browser.press('Space');
-  await browser.play(0.2);
-  const isFree = await browser.run(() => player.caught === null);
+  await browser.play(1.5);
+  const heldUntil = [];
+  for (let stroke = 1; stroke <= 5; stroke += 1) {
+    await browser.press('KeyE');
+    await browser.play(0.5);
+    heldUntil.push(await browser.run(() => player.caught !== null));
+  }
   const freed = await look();
-  check('a plant snaps her up, with a sword she frees herself', isCaught && isFree
-    && freed.hearts === 5, tell(freed));
+  const isAlive = await browser.run(() => tester.plant.fallen === null
+    && tester.plant.wounds === 0);
+  check('a plant swallows her, with five strokes of her sword she is free, and it lives on',
+    isCaught && heldUntil.join() === 'true,true,true,true,false' && freed.hearts === 5
+    && isAlive, tell(freed));
 
   await browser.playUntil(() => player.flung === null, 5);
   await browser.run(() => {

@@ -1,7 +1,7 @@
 /*
  * Fingers: the left half of the screen is a stick for walking, on the right half a finger turns
- * the view. In the airplane the stick gives gas and leans it, and two buttons fly higher and lower
- * (controls.js, plane.js).
+ * the view. In the airplane the stick gives gas and leans it, and two buttons fly higher and lower;
+ * in the water they dive and come up (controls.js, plane.js, dive.js).
  */
 'use strict';
 
@@ -85,4 +85,21 @@ module.exports = async (browser, check) => {
   await browser.touch('touchEnd', []);
   check('the stick to the right: it leans to the right', leaning.tilt > 0.6,
     `${leaning.tilt.toFixed(2)} radians`);
+
+  // In the sea the blue arrow dives, the red one brings her up again
+  await browser.run(() => {
+    tester.put(40, 1420, 0);
+    player.y = -SWIM_DEPTH;
+  });
+  await browser.play(0.2);
+  const inWater = await lookAtButtons();
+  await browser.touch('touchStart', [down]);
+  await browser.play(2);
+  await browser.touch('touchEnd', []);
+  const depth = await browser.run(() => (player.dive === null ? 0 : -player.y));
+  await browser.touch('touchStart', [up]);
+  const isUp = await browser.playUntil(() => player.dive === null, 10);
+  await browser.touch('touchEnd', []);
+  check('in the water the blue arrow dives, the red one brings her up', depth > 3 && isUp
+    && inWater.includes('sink'), `${depth.toFixed(1)} m deep, with the buttons ${inWater}`);
 };

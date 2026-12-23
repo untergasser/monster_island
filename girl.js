@@ -573,12 +573,15 @@ function placeGirl(figure) {
   if (player.flung !== null) {
     lean = -1.1;
   }
-  lean += 1.2 * girl.swim;
+  // Under water she swims with her head up or down
+  const lying = (1.2 - (player.dive === null ? 0 : player.dive.nose)) * girl.swim;
+  lean += lying;
   lean = lerp(lean, -Math.PI / 2, girl.sleep);
   // The figure leans around her feet: move it, so that her chest stays where she is
-  const aside = -1.15 * Math.sin(1.2 * girl.swim);
+  const aside = -1.15 * Math.sin(lying);
+  const rise = 1.117 * girl.swim - 1.15 * (Math.cos(lying) - 1 + girl.swim);
   figure.position.set(player.x + Math.sin(player.heading) * aside,
-    player.y + 0.7 * girl.swim + 0.13 * girl.sleep, player.z + Math.cos(player.heading) * aside);
+    player.y + rise + 0.13 * girl.sleep, player.z + Math.cos(player.heading) * aside);
   figure.rotation.set(lean, player.heading, 0, 'YXZ');
   if (!player.isSwimming && player.riding === null && player.boat === null) {
     addShadow(player.x, player.y, player.z, 0.36);
