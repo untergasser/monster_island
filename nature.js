@@ -430,7 +430,7 @@ function sortCrowd(crowd, x, z) {
 /** How many of the things of a far part are drawn: all near the camera, fewer far away, where
     the haze hides them anyway. The ones that are drawn are a little larger instead. */
 function shareShown(distance) {
-  if (distance < 350) {
+  if (distance < 330) {
     return 1;
   }
   return distance < 800 ? 0.5 : 0.25;

@@ -12,6 +12,7 @@ const ERUPTION_LENGTH = 18;
 const LUMP_GRAVITY = 9.81;
 const MAX_LUMPS = 90;
 const MAX_PUFFS = 230;
+const PUFFS_FINE = 900;               // meters: from farther away the puffs have a simpler shape
 const MAX_FLAMES = 50;
 const LUMP_GLOW = 14;                 // seconds that a lump glows after it has landed
 const LUMP_LIFE = 75;                 // seconds until it has sunk into the ground
@@ -58,8 +59,9 @@ function buildLumpShape() {
   return surface.finish();
 }
 
-/** A puff of smoke, about radius 1: a ball of many round humps, like the head of a cauliflower. */
-function buildPuffShape() {
+/** A puff of smoke, about radius 1: a ball of many round humps, like the head of a cauliflower.
+    detail: how finely the ball is divided, see BALLS in stones.js. */
+function buildPuffShape(detail) {
   const surface = new Surface();
   const humps = [];
   for (let k = 0; k < 13; k += 1) {
@@ -69,7 +71,7 @@ function buildPuffShape() {
     humps.push({ x: Math.cos(k * 2.4) * out * 0.6, y: up * 0.6, z: Math.sin(k * 2.4) * out * 0.6,
       radius: 0.38 + 0.2 * hash(k, 0, 23) });
   }
-  const { points, corners } = BALLS[3];
+  const { points, corners } = BALLS[detail];
   const numbers = points.map(([x, y, z]) => {
     // How far out the outermost hump reaches in this direction
     let reach = 0.5;
@@ -128,7 +130,8 @@ function buildVolcano() {
     new Float32Array(MAX_LUMPS), 1));
   lumps.frustumCulled = false;
   lumps.count = 0;
-  const puffs = new THREE.InstancedMesh(buildPuffShape(), new THREE.MeshLambertMaterial({
+  const puffShapes = { near: buildPuffShape(3), far: buildPuffShape(1) };
+  const puffs = new THREE.InstancedMesh(puffShapes.near, new THREE.MeshLambertMaterial({
     vertexColors: true }), MAX_PUFFS);
   puffs.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PUFFS * 3), 3);
   puffs.frustumCulled = false;
@@ -140,7 +143,7 @@ function buildVolcano() {
   flames.count = 0;
   group.add(lumps, puffs, flames);
   group.userData = {
-    lumps, puffs, flames, lumpList: [], puffList: [], flameList: [],
+    lumps, puffs, puffShapes, flames, lumpList: [], puffList: [], flameList: [],
     nextEruption: FIRST_ERUPTION, eruptionLeft: 0, eruptions: 0, nextLump: 0, nextPuff: 0,
     shake: 0,
   };
@@ -331,6 +334,8 @@ function showVolcano(data) {
     puffs.setColorAt(i, placeColor);
   });
   puffs.count = data.puffList.length;
+  const isNear = distanceToVolcano(camera.position.x, camera.position.z) < PUFFS_FINE;
+  puffs.geometry = isNear ? data.puffShapes.near : data.puffShapes.far;
   puffs.instanceMatrix.needsUpdate = true;
   if (puffs.instanceColor !== null) {
     puffs.instanceColor.needsUpdate = true;

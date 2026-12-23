@@ -2,23 +2,24 @@
 
 An island with snowy mountains, a volcano, a desert, a jungle, lakes with a river, walkable caves
 and a wide sea. The player walks, runs, jumps and swims; monsters and animals built after
-children's drawings (`scanns/`) walk, fly and swim around. Runs in the browser; the only library
+children's drawings (`scan/`) walk, fly and swim around. Runs in the browser; the only library
 is Three.js (`three.js`, copied from animal_valley).
 
 ## Fixed rules
 
-1. Three.js is the only dependency, also for tools. `three.js` is never edited.
+1. Three.js is the only dependency, `three.js` is never edited. The tools need Node.js and Chrome,
+   but no packages.
 2. The page has to work on double-click (`file://`): ordinary scripts, no modules.
 3. Load nothing from other servers, no cookies, no local storage.
 4. English in the code, German in everything the children read.
-5. The drawings in `scanns/` are private: never upload them anywhere.
+5. The drawings in `scan/` may be in the repository, but upload them nowhere else.
 6. iPads must stay fluid: at most about 1.1 million triangles and 160 draw calls in the widest
-   views (`renderer.info.render`). Far creatures and small far things are not drawn.
+   views, see `node tools/measure.js`. Far creatures and small far things are not drawn.
 7. After a change of the island or the caves: `node tools/caves.js` must say ok for every cave.
 8. Code for beginners: meaningful names, short comments in simple English, 2 spaces, at most 100
    characters per line, braces around every if and else.
-9. Figures (figures.js) are built from clay (clay.js) and hard shapes (shapes.js), once fine and once
-   coarse: `build(variant, isNear)` must make the same bones both times. Copy them only with
+9. Figures (figures.js) are built from clay (clay.js) and hard shapes (shapes.js), once fine and
+   once coarse: `build(variant, isNear)` must make the same bones both times. Copy them only with
    `cloneFigure()`, never with `clone()`, or all copies share their bones.
 10. Monsters choose whom to attack with `findEnemy()` or `playerOrPet()` (shots.js) and hit with
     `hitTarget()` (guinea.js): the guinea pigs that follow the player are attacked first.
@@ -54,16 +55,18 @@ is Three.js (`three.js`, copied from animal_valley).
 ## Checks after every change
 
 ```bash
-for f in $(ls *.js | grep -v '^three.js$') tools/*.js; do node --check "$f"; done
-node tools/caves.js
+for f in $(ls *.js | grep -v '^three.js$') tools/*.js tools/tests/*.js; do node --check "$f"; done
 LC_ALL=C awk 'length($0) > 100 || /\t/ {print FILENAME": "FNR}' *.html *.css tools/*.js \
-  $(ls *.js | grep -v '^three.js$')
+  tools/tests/*.js $(ls *.js | grep -v '^three.js$')
+node tools/caves.js
+node tools/test.js            # plays the game: controls, pause and monsters
+node tools/measure.js         # after changes of the island, plants or figures
 ```
 
-Then in the browser, by double-click and via a local web server: introduction, walking, running,
-jumping, swimming in the sea, a lake and the river, bumping into a tree, looking around while
-walking, a cave, the field with the pens, an eruption (`volcano.userData.nextEruption = 0`), the
-map (click and M), pause and help (P, Esc, H), touch with its pause button, a wide, a tall and a
-narrow window, rain, a thunderstorm and the night (`setWeather('storm')`, `setDayTime('night')`).
-The console must stay empty. In the console, `player`, `view`, `creatures`, `showcase`, `volcano`,
-`weather` and `game` can be changed.
+The tests do not see how it looks. Therefore also in the browser, by double-click and via a local
+web server: introduction, walking, running, jumping, swimming in the sea, a lake and the river,
+bumping into a tree, looking around while walking, a cave, the field with the pens, an eruption
+(`volcano.userData.nextEruption = 0`), the map (click and M), pause and help (P, Esc, H), touch
+with its pause button, a wide, a tall and a narrow window, rain, a thunderstorm and the night
+(`setWeather('storm')`, `setDayTime('night')`). The console must stay empty. In the console,
+`player`, `view`, `creatures`, `showcase`, `volcano`, `weather` and `game` can be changed.

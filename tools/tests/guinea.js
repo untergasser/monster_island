@@ -1,0 +1,74 @@
+/*
+ * The guinea pigs: fed with a dandelion they follow the player, the monsters attack them first, and
+ * the Flugsaurier carry them away (guinea.js).
+ */
+'use strict';
+
+module.exports = async (browser, check) => {
+  await browser.run(() => {
+    tester.keepOnly('Meerschweinchen', 'Flugsaurier', 'T-Rex', 'Antennenmonster');
+    const [flower] = dandelions.userData.list;
+    tester.put(flower.x, flower.z);
+  });
+  await browser.play(0.2);
+  check('she picks up a dandelion', await browser.run(() => player.dandelions === 1));
+
+  // She meets a guinea pig on open ground, and walks away from it
+  await browser.run(() => {
+    [tester.pig] = tester.all('Meerschweinchen');
+    const { x, z } = tester.openPlaceNear(tester.pig.x, tester.pig.z, 15);
+    Object.assign(tester.pig, { x, z, y: groundHeight(x, z) });
+    tester.put(x + 1, z);
+  });
+  const isFed = await browser.playUntil(() => tester.pig.pet === true, 2);
+  check('it eats the dandelion', isFed && await browser.run(() => player.dandelions === 0));
+  await browser.run(() => tester.put(tester.pig.x + 13, tester.pig.z));
+  const follows = await browser.playUntil(() =>
+    Math.hypot(tester.pig.x - player.x, tester.pig.z - player.z) < 6, 5);
+  check('then it runs after her', follows);
+
+  // The two ways in which monsters choose whom to attack (shots.js)
+  const aims = await browser.run(() => {
+    const [antenna] = tester.all('Antennenmonster');
+    Object.assign(antenna, { x: player.x + 6, y: player.y, z: player.z });
+    return [playerOrPet(antenna, 18) === tester.pig, findEnemy(antenna, 18) === tester.pig];
+  });
+  check('monsters aim at the guinea pig first', aims[0] && aims[1], aims.join(', '));
+
+  await browser.run(() => {
+    const [rex] = tester.all('T-Rex');
+    const { x, z } = tester.openPlaceNear(rex.x, rex.z, 12);
+    Object.assign(rex, { x, z, y: groundHeight(x, z) });
+    Object.assign(tester.pig, { x: x + 5, z, y: groundHeight(x + 5, z) });
+    tester.put(x + 9, z);
+    tester.heal();
+  });
+  const isLost = await browser.playUntil(() => tester.pig.isHidden === true, 20);
+  check('a T-Rex bites the guinea pig first: it is lost, her hearts stay', isLost
+    && await browser.run(() => player.hearts === 5 && tester.pig.pet === false));
+  await browser.run(() => tester.put(START.x, START.z));
+  const isBack = await browser.playUntil(() => tester.pig.isHidden === false, 130);
+  const wayFromHome = await browser.run(() => Math.hypot(tester.pig.x - tester.pig.homeX,
+    tester.pig.z - tester.pig.homeZ));
+  check('after two minutes it is back at its home, wild', isBack && wayFromHome < 1
+    && await browser.run(() => tester.pig.pet === false));
+
+  // A Flugsaurier begins its hunt
+  await browser.run(() => {
+    [tester.hunter] = tester.all('Flugsaurier');
+    tester.hunter.hunt.nextHunt = 0;
+  });
+  const snatches = await browser.playUntil(() => tester.hunter.hunt.state === 'carrying', 60);
+  check('a Flugsaurier swoops down and snatches a guinea pig', snatches);
+  await browser.play(3);
+  await browser.draw();
+  const height = await browser.run(() => {
+    const { prey } = tester.hunter.hunt;
+    return prey.y - groundHeight(prey.x, prey.z);
+  });
+  check('the guinea pig hangs in its claws', height > 2, `${height.toFixed(1)} m above the ground`);
+  const isGone = await browser.playUntil(() => tester.hunter.hunt.prey.isHidden === true, 15);
+  check('it carries it away', isGone);
+  const circles = await browser.playUntil(() => tester.hunter.hunt.state === 'circling', 60);
+  check('then it circles in the sky again', circles);
+};

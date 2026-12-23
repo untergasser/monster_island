@@ -1,5 +1,5 @@
 /*
- * The monsters of the land, built after the children's drawings in the folder scanns: soft bodies
+ * The monsters of the land, built after the children's drawings in the folder scan: soft bodies
  * of clay (clay.js) on a skeleton (figures.js), with fur, scales or skin (skin.js). Every build
  * function returns a figure that looks to +z and stands with its feet at y = 0. isNear: with its
  * fine skin or with the coarse one for far away. Moving bones are marked with moves().

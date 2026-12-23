@@ -11,6 +11,7 @@ const PATH_HALF = 3.2;        // half the width of the gravel path
 const PEN_DEPTH = 34;         // from the path to the back fence
 const FENCE_HEIGHT = 1.0;     // low enough to jump over
 const SHOWN_FROM = 50;        // creatures of the field farther from the camera are not drawn
+const FENCES_SEEN = 700;      // farther away the fences are thinner than a point of the screen
 
 /** Flying creatures fly at this height above the field. */
 const FLIGHT_HEIGHTS = { Flugsaurier: 7, Rumpelvogel: 4, Fledermaus: 2.6, Schmetterling: 1.6 };
@@ -275,7 +276,7 @@ function buildShowcase(scene) {
   group.add(fences);
   addObstacles(obstacleList);
   scene.add(group);
-  return { group, creatures: creatureList };
+  return { group, fences, creatures: creatureList };
 }
 
 /** Where a creature of the field is on its way: along its line, turning at both ends. */
@@ -329,6 +330,8 @@ function paradeHeight(creature) {
 
 /** For every picture: the creatures near the camera move, the others are not drawn. */
 function moveShowcase(showcase, seconds, time) {
+  showcase.fences.visible = Math.hypot(camera.position.x - SHOWCASE.x,
+    camera.position.z - SHOWCASE.z) < FENCES_SEEN;
   for (const creature of showcase.creatures) {
     const { kind, line } = creature;
     const middle = lerp(line.from, line.to, 0.5);
