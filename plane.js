@@ -307,8 +307,12 @@ function sitInPlane(plane) {
     isOnGround: true, isSwimming: false, cave: null });
 }
 
-/** What to press, in a few words: for keys, or for a touch screen. */
-function tellHowToFly(forKeys, forTouch) {
+/** What to press, in a few words: for keys, for a touch screen or for a game controller. */
+function tellHowToFly(forKeys, forTouch, forGamepad) {
+  if (gamepad.isInUse) {
+    showPlaceName(forGamepad);
+    return;
+  }
   const isTouch = document.body.classList.contains('touch');
   showPlaceName(isTouch ? forTouch : forKeys);
 }
@@ -323,7 +327,8 @@ function boardPlane() {
   player.plane = plane;
   plane.hasHint = false;
   sitInPlane(plane);
-  tellHowToFly('W: Gas geben', 'Links nach oben wischen: Gas geben');
+  tellHowToFly('W: Gas geben', 'Links nach oben wischen: Gas geben',
+    'Nach oben drücken: Gas geben');
   return true;
 }
 
@@ -423,7 +428,8 @@ function rollPlane(plane, seconds, command) {
   const isFast = plane.speed > LIFT_SPEED;
   if (isFast && !plane.hasHint) {
     plane.hasHint = true;
-    tellHowToFly('Leertaste festhalten: abheben', 'Roten Pfeil festhalten: abheben');
+    tellHowToFly('Leertaste festhalten: abheben', 'Roten Pfeil festhalten: abheben',
+      `${gamepad.jumpButton} festhalten: abheben`);
   }
   if (isFast && (command.isRising || ground < plane.y - 0.3)) {
     plane.isRolling = false;                       // it flies, or the ground fell away below it

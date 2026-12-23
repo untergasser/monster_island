@@ -41,7 +41,8 @@ is Three.js (`three.js`, copied from animal_valley).
 - Only an introduction, a life display (hearts) and a map of the island on the screen. Since
   2026-12-22 also a pause (P or Esc, on touch screens a button) and a help page with the
   controls (H); the game stands still during both.
-- Keyboard and mouse, and touch.
+- Keyboard and mouse, touch, and since 2026-12-23 game controllers (gamepad.js). Whatever she can
+  do needs all three, and is explained in the introduction, on the help page and in README.md.
 - Since 2026-12-22: the island is four times as large in area, with a snowy mountain range, two
   lakes joined by a river with a waterfall that flows into the sea, a desert and a jungle.
 - The volcano erupts from time to time and throws lumps onto its slopes, which disappear again.

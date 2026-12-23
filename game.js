@@ -187,6 +187,8 @@ function loop(now) {
   // Never backward: the first picture can have a time from before the island was built
   const seconds = clamp((now - lastTime) / 1000, 0, 0.1);
   lastTime = now;
+  readGamepads();
+  useGamepadMenus(seconds);
   if (game.isPaused) {
     readCommand(0);              // what is pressed or dragged during the pause does not count
     return;
@@ -257,6 +259,7 @@ byId('resume').addEventListener('click', resumeGame);
 byId('help').addEventListener('click', () => pauseGame(true));
 
 listenToControls(byId('view'));
+listenToGamepads();
 fitToWindow();
 showHearts();
 drawMap(creatureDots());

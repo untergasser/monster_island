@@ -356,6 +356,21 @@ body {
 }
 
 
+/* What the buttons of a game controller do is only told when there is one: on a small one they have
+   letters, on the others their place is told (explainGamepad() in gamepad.js) */
+.for-gamepad,
+.for-small-gamepad,
+.has-gamepad .without-gamepad,
+.has-small-gamepad .without-gamepad {
+  display: none;
+}
+
+.has-gamepad .for-gamepad,
+.has-small-gamepad .for-small-gamepad {
+  display: block;
+}
+
+
 /* ----- Pause and help: the island darker behind it ----- */
 #paused {
   position: fixed;

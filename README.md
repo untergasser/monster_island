@@ -1,0 +1,83 @@
+# Die Monsterinsel
+
+[![Ein rotes Flugzeug fliegt über die Monsterinsel, dahinter ein See und Schneeberge](pictures/island.jpg)](https://untergasser.github.io/monster_island/)
+
+## ▶ [Jetzt spielen](https://untergasser.github.io/monster_island/)
+
+Ein 3D-Spiel für Kinder, in dem gemalte Monster lebendig werden. Es läuft direkt im Browser, am
+Computer mit Tastatur oder Controller und auf dem Tablet mit den Fingern. Man muss nichts
+installieren und sich nirgends anmelden. Das Spiel setzt keine Cookies und lädt nichts von fremden
+Servern.
+
+## Von der Zeichnung ins Spiel
+
+Die Monster, die Tiere und auch die Spielfigur sind nach Kinderzeichnungen gebaut. Alle Zeichnungen
+liegen im Ordner [scan](scan).
+
+| Gemalt | Im Spiel | Gemalt | Im Spiel |
+| :---: | :---: | :---: | :---: |
+| ![Gemaltes Flammenwesen](pictures/drawing_flame.jpg) | ![Flammenwesen im Spiel](pictures/game_flame.jpg) | ![Gemaltes Flugzeug](pictures/drawing_plane.jpg) | ![Flugzeug im Spiel](pictures/game_plane.jpg) |
+| **Flammenwesen** | wohnt im Vulkan und wirft Feuerbälle | **Flugzeug** | startet neben der Startwiese |
+| ![Gemalte Sepia mit Boot](pictures/drawing_sepia.jpg) | ![Sepia im Spiel](pictures/game_sepia.jpg) | ![Gemalter T-Rex mit Reiter](pictures/drawing_trex.jpg) | ![T-Rex im Spiel](pictures/game_trex.jpg) |
+| **Sepia** | hält Boote fest, die ihr zu nahe kommen | **T-Rex** | wird zahm, wenn er Fleisch bekommt |
+
+## Was du erleben kannst
+
+- **Die Insel entdecken:** Wald, Dschungel, Wüste, Schneeberge, Höhlen, zwei Seen und ein Vulkan,
+  der immer wieder ausbricht. Es wird Nacht, es regnet und gewittert.
+- **Die Monster kennenlernen:** Auf der Wiese am Start wohnt jedes in seinem eigenen Gehege.
+- **Fliegen, rudern, reiten:** Das Flugzeug steht neben dem Start, Boote liegen an den Ufern, und
+  ein T-Rex wird zahm, wenn du ihm Fleisch zuwirfst.
+- **Dich wehren:** Mit einem Schwert, oder mit Meerschweinchen, die für dich kämpfen, wenn du sie
+  mit Löwenzahn fütterst.
+
+| ![Der Bossdrache fliegt um den Vulkan](pictures/dragon.jpg) | ![Ein Dunkeldino in der Kristallhöhle](pictures/crystal.jpg) |
+| :---: | :---: |
+| Der Bossdrache kommt heraus, wenn der Vulkan ausbricht | In den Höhlen wohnt der Dunkeldino |
+| ![Ein Blitzmensch im Gewitter](pictures/storm.jpg) | ![Die Wiese am Start mit den Gehegen](pictures/field.jpg) |
+| Blitzmenschen tauchen nur bei Regen und Gewitter auf | Die Wiese am Start mit den Gehegen |
+
+## Steuerung
+
+| | Tastatur und Maus | Controller mit Steuerkreuz | Xbox, PlayStation | Tablet |
+| --- | --- | --- | --- | --- |
+| Laufen | `W` `A` `S` `D` | Steuerkreuz | linker Stick | links wischen |
+| Rennen | Umschalttaste | Y festhalten | linker Knopf | links weit wischen |
+| Springen, einsteigen | Leertaste | B | unterer Knopf | roter Pfeil |
+| Umsehen | Pfeiltasten oder Maus ziehen | L und R | rechter Stick | rechts wischen |
+| Zuschlagen | `E` oder Klick | A | rechter Knopf | grauer Knopf |
+| Fleisch werfen | `F` | X | oberer Knopf | brauner Knopf |
+| Große Karte | `M` | Select | Select | auf die Karte tippen |
+| Pause | `P` | Start | Start | Knopf oben links |
+| Hilfe | `H` | in der Pause: X | in der Pause: oberer Knopf | in der Pause: „Hilfe“ |
+
+**Im Flugzeug:** Nach vorn gibst du Gas, zur Seite fliegst du Kurven. Ist es schnell genug, steigt
+es, solange du die Taste zum Springen festhältst, und sinkt mit der zum Rennen.
+
+**Controller:** Der Browser erkennt ihn erst, wenn du einen Knopf darauf drückst.
+
+## Ohne Internet spielen
+
+Oben auf dieser Seite auf **Code** und dann auf **Download ZIP** klicken, die Datei entpacken und
+`index.html` doppelt anklicken.
+
+## Für alle, die am Spiel basteln
+
+Das Spiel besteht aus einfachen JavaScript-Dateien, die der Browser direkt lädt. Die einzige
+Bibliothek ist [Three.js](https://threejs.org), sie liegt dabei. Die Kommentare im Code sind auf
+Englisch.
+
+```bash
+node tools/test.js      # spielt das Spiel automatisch durch und prüft, ob alles klappt
+node tools/measure.js   # misst, ob es flüssig läuft
+node tools/caves.js     # prüft die Höhlen, wenn sich die Form der Insel geändert hat
+```
+
+Die Werkzeuge brauchen [Node.js](https://nodejs.org) ab Version 18, die ersten beiden auch Chrome.
+Welche Regeln für den Code gelten und was im Spiel schon entschieden ist, steht in
+[CLAUDE.md](CLAUDE.md).
+
+## Lizenz
+
+Das Spiel steht unter der [GPL-3.0](LICENSE), Three.js unter der
+[MIT-Lizenz](three.LICENSE.txt).

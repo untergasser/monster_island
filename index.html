@@ -71,10 +71,19 @@
         läuft sie in ihre Richtung weiter. Das Mausrad holt die Kamera näher, ganz nah siehst du
         durch ihre Augen. E oder ein Klick schlägt mit dem Schwert zu, F wirft ein Stück
         Fleisch. M zeigt die große Karte. P hält das Spiel an, H zeigt die Hilfe.</p>
-      <p><b>Auf dem Tablet:</b> Links wischen zum Laufen, rechts wischen zum Umsehen, mit zwei
-        Fingern näher heran. Der Pfeil unten rechts springt, der Knopf darüber schlägt mit dem
-        Schwert zu, der braune Knopf wirft Fleisch, der Knopf oben links hält das Spiel an. Ein
-        Tipp auf die Karte macht sie groß.</p>
+      <p class="without-gamepad"><b>Auf dem Tablet:</b> Links wischen zum Laufen, rechts wischen
+        zum Umsehen, mit zwei Fingern näher heran. Der Pfeil unten rechts springt, der Knopf
+        darüber schlägt mit dem Schwert zu, der braune Knopf wirft Fleisch, der Knopf oben links
+        hält das Spiel an. Ein Tipp auf die Karte macht sie groß.</p>
+      <p class="without-gamepad"><b>Mit Controller:</b> Steck ihn an und drück einen Knopf
+        darauf.</p>
+      <p class="for-gamepad"><b>Mit Controller:</b> Laufen mit dem Steuerkreuz oder dem linken
+        Stick, Umsehen mit den Schultertasten oder dem rechten Stick. Von den vier runden Knöpfen
+        springt der untere, der linke rennt, der rechte schlägt mit dem Schwert zu und der obere
+        wirft Fleisch. Start hält das Spiel an, Select zeigt die große Karte.</p>
+      <p class="for-small-gamepad"><b>Mit Controller:</b> Laufen mit dem Steuerkreuz, Umsehen mit
+        L und R. B springt, Y festhalten: rennen. A schlägt mit dem Schwert zu, X wirft Fleisch.
+        Start hält das Spiel an, Select zeigt die große Karte.</p>
       <p><b>Tipps:</b> Heb ein Schwert auf, dann kannst du dich wehren. In Boote und ins Flugzeug
         steigst du ein, indem du daneben springst. Im Dschungel liegt Fleisch. Hat ein T-Rex
         Fleisch gefressen, ist er zahm: Spring auf ihn und reite! Bei den Meerschweinchen wächst
@@ -82,6 +91,7 @@
         für dich. Sind alle Herzen weg, wachst du am Start wieder auf, aber ohne deine
         Sachen.</p>
     </div>
+    <p class="for-gamepad for-small-gamepad"><b>Controller erkannt: Drück Start!</b></p>
     <button id="start" type="button" disabled>Die Insel entsteht …</button>
   </div>
 
@@ -123,9 +133,24 @@
             Knopf schlägt mit dem Schwert zu, der braune wirft Fleisch, der oben links hält das
             Spiel an. Ein Tipp auf die Karte macht sie groß. Im Flugzeug: links nach oben wischen
             gibt Gas, der rote Pfeil steigt, der blaue sinkt.</p>
+          <p class="without-gamepad"><b>Mit Controller:</b> Steck ihn an und drück einen Knopf
+            darauf. Dann steht hier, was die Knöpfe tun.</p>
+          <p class="for-gamepad"><b>Mit Controller:</b> Steuerkreuz oder linker Stick: laufen.
+            Unterer Knopf: springen und einsteigen. Linker Knopf festhalten: rennen. Rechter
+            Knopf: zuschlagen. Oberer Knopf: Fleisch werfen. Schultertasten oder rechter Stick:
+            umsehen. Start: Pause. Select: Karte. Im Flugzeug: nach oben drücken gibt Gas, der
+            untere Knopf steigt, der linke sinkt.</p>
+          <p class="for-small-gamepad"><b>Mit Controller:</b> Steuerkreuz: laufen. B: springen und
+            einsteigen. Y festhalten: rennen. A: zuschlagen. X: Fleisch werfen. L und R: umsehen.
+            Start: Pause. Select: Karte. Im Flugzeug: nach oben drücken gibt Gas, B steigt, Y
+            sinkt.</p>
         </div>
       </div>
-      <p id="pauseHint">Weiter mit <kbd>P</kbd>, Hilfe mit <kbd>H</kbd>.</p>
+      <p id="pauseHint">Weiter mit <kbd>P</kbd>, Hilfe mit <kbd>H</kbd>.
+        <span class="for-gamepad">Mit dem Controller: weiter mit Start, Hilfe mit dem oberen
+          Knopf.</span>
+        <span class="for-small-gamepad">Mit dem Controller: weiter mit Start, Hilfe mit
+          X.</span></p>
       <button id="resume" type="button">Weiterspielen</button>
       <button id="help" type="button">Hilfe</button>
     </div>
@@ -174,6 +199,7 @@
   <script src="player.js"></script>
   <script src="girl.js"></script>
   <script src="controls.js"></script>
+  <script src="gamepad.js"></script>
   <script src="volcano.js"></script>
   <script src="showcase.js"></script>
   <script src="map.js"></script>

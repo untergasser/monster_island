@@ -5,7 +5,8 @@
  * brings the camera closer, quite close one sees through her eyes. Touch: the left half of the
  * screen is a stick for walking, dragging on the right half turns the view, two fingers there
  * zoom, a button jumps, others strike with the sword and throw meat. In the airplane W and S or
- * the stick give more and less gas, space and shift or two buttons fly higher and lower.
+ * the stick give more and less gas, space and shift or two buttons fly higher and lower. What is
+ * pressed on a game controller comes from gamepad.js.
  * Walking counts from the view at the moment a key or the stick is pressed (see wantedHeading()
  * in player.js), so one can look around in every direction while she keeps her way.
  */
@@ -19,8 +20,8 @@ const CLICK_WAY = 6;          // pixels: moved farther it is a drag, which turns
 
 const keysDown = new Set();
 const command = {
-  forward: 0, right: 0, isRunning: false, wantsJump: false, wantsBoard: false,
-  wantsThrow: false, wantsStrike: false, turnX: 0, turnY: 0, zoom: 0,
+  wantsJump: false, wantsBoard: false, wantsThrow: false, wantsStrike: false, turnX: 0, turnY: 0,
+  zoom: 0,
 };
 const buttonsDown = new Set();  // the buttons on the touch screen that are being pressed
 let pressed = null;             // where and when the mouse was pressed: { x, y, time }
@@ -177,15 +178,29 @@ function readCommand(seconds) {
     isRunning = length > 1.15;            // pushed far beyond the ring
     wayKeys = `stick ${stick.touches}`;
   }
+  const { held, fresh } = gamepad;
+  if (gamepad.forward !== 0 || gamepad.right !== 0) {
+    ({ forward, right } = gamepad);
+    wayKeys = `controller ${gamepad.wayKeys}`;
+  }
+  if (player.plane !== null && (held.has('gas') || held.has('brake'))) {
+    forward = held.has('gas') ? 1 : -1;
+  }
   // The arrow keys turn the view
   const turnKeys = (isDown('ArrowRight') ? 1 : 0) - (isDown('ArrowLeft') ? 1 : 0);
   const tiltKeys = (isDown('ArrowDown') ? 1 : 0) - (isDown('ArrowUp') ? 1 : 0);
-  const isLooking = lookers.size > 0 || isDown(...LOOK_KEYS);
-  const isRising = isDown('Space') || buttonsDown.has('jump');
-  const isSinking = isDown('ShiftLeft', 'ShiftRight') || buttonsDown.has('sink');
-  const result = { ...command, forward, right, isRunning, wayKeys, isLooking, isRising, isSinking,
-    turnX: command.turnX + turnKeys * KEY_TURN * seconds,
-    turnY: command.turnY + tiltKeys * KEY_TILT * seconds };
+  const isLooking = lookers.size > 0 || isDown(...LOOK_KEYS) || gamepad.turn !== 0
+    || gamepad.tilt !== 0;
+  const result = { forward, right, wayKeys, isLooking,
+    isRunning: isRunning || held.has('run') || held.has('gas'),
+    isRising: isDown('Space') || buttonsDown.has('jump') || held.has('jump'),
+    isSinking: isDown('ShiftLeft', 'ShiftRight') || buttonsDown.has('sink') || held.has('run'),
+    wantsJump: command.wantsJump || fresh.has('jump'),
+    wantsBoard: command.wantsBoard || fresh.has('jump'),
+    wantsThrow: command.wantsThrow || fresh.has('throw'),
+    wantsStrike: command.wantsStrike || fresh.has('strike'),
+    turnX: command.turnX + (turnKeys + gamepad.turn) * KEY_TURN * seconds,
+    turnY: command.turnY + (tiltKeys + gamepad.tilt) * KEY_TILT * seconds, zoom: command.zoom };
   command.turnX = 0;
   command.turnY = 0;
   command.zoom = 0;

@@ -53,6 +53,15 @@ function preparePage() {
   // Chrome itself goes on drawing, else it would hold back the moves of mouse and fingers
   const goOn = () => askChrome(goOn);
   goOn();
+  // A real game controller on this computer must not play along, only those a test pretends
+  navigator.getGamepads = () => [];
+  for (const type of ['gamepadconnected', 'gamepaddisconnected']) {
+    window.addEventListener(type, (event) => {
+      if (event.isTrusted) {
+        event.stopImmediatePropagation();
+      }
+    });
+  }
 
   window.tester = {
     pictures: 0,                        // so many pictures the game wanted to draw
