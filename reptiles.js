@@ -64,12 +64,13 @@ function addDragonWing(figure, bones, side, at, colors) {
 }
 
 /** Bossdrache: a huge yellow dragon with a long tail and a pink zigzag along its sides, as in the
-    drawing, with pink spikes, purple wings and a mouth full of teeth. */
+    drawing, with pink spikes, purple wings, a mouth full of teeth and an angry look. */
 function buildBossDragon(variant, isNear) {
   const figure = new Figure(isNear);
   const yellow = '#ffd83a';
   const pink = new THREE.Color('#f0439c');
   const belly = '#ffe9a8';
+  const brow = '#f0ab1c';
   const body = figure.bone('body', [0, 2.6, -0.4]);
   const chest = figure.bone('chest', [0, 2.8, 0.9], body);
   const neck = figure.bone('neck', [0, 3.2, 1.9], chest);
@@ -81,7 +82,7 @@ function buildBossDragon(variant, isNear) {
   moves(chest, 'wave', 'x', 0.02, 0, 1.3);
   moves(neck, 'wave', 'x', 0.05, 0.5, 1.3);
   moves(head, 'wave', 'x', 0.05, 1.2, 1.3);
-  moves(jaw, 'wave', 'x', 0.05, 0, 1.1, { rest: [0.1, 0, 0] });
+  moves(jaw, 'wave', 'x', 0.05, 0, 1.1, { bites: true, rest: [0.1, 0, 0] });
 
   const clay = figure.clay({ cell: 0.16, melt: 0.6, feel: { ...FEELS.scales, repeats: 0.62 },
     shade: 0.5 });
@@ -100,8 +101,12 @@ function buildBossDragon(variant, isNear) {
       { melt: 0.2 });
     clay.ball(head, [side * 0.2, 4.26, 4.92], [0.16, 0.13, 0.17], yellow, { melt: 0.15 });
     clay.hollow([side * 0.23, 4.28, 5.05], [0.07, 0.055, 0.09], '#7a4a12', { melt: 0.04 });
-    clay.limb(head, [side * 0.42, 4.68, 3.2], [side * 0.34, 4.56, 3.95], 0.17, 0.11, yellow,
-      { melt: 0.16 });
+    // Thick brows that go down toward the nose, and folds of anger between them
+    clay.tube(head, [[side * 0.64, 4.72, 3.36], [side * 0.55, 4.68, 3.68],
+      [side * 0.33, 4.47, 3.98], [side * 0.2, 4.36, 4.22]], [0.07, 0.13, 0.15, 0.08], brow,
+    { melt: 0.09 });
+    clay.groove([[side * 0.07, 4.72, 3.72], [side * 0.05, 4.56, 4.02], [side * 0.1, 4.42, 4.26]],
+      0.035, '#a8660c', { melt: 0.03 });
     clay.ball(head, [side * 0.52, 4.0, 3.3], [0.28, 0.34, 0.4], yellow, { melt: 0.25 });
   }
   clay.hollow([0, 3.55, 4.3], [1.2, 0.34, 1.35], '#a3203c', { melt: 0.08 });
@@ -212,8 +217,8 @@ function buildBossDragon(variant, isNear) {
     addDragonWing(figure, [wing, outer], side, shoulder, colors);
   }
   addEyes(figure, head, { middle: [0, 4.4, 3.68], apart: 0.42, size: 0.25, turn: 0.75,
-    look: [-0.35, 0], iris: '#ff5a1f', pupil: [0.95, 0.45], lid: yellow, open: 0.55, angry: -0.3,
-    feel: 'scales' });
+    look: [-0.35, -0.05], white: '#ffe14a', iris: '#ff2a10', pupil: [0.72, 0.28], lid: brow,
+    open: 0.3, angry: 0.6, feel: 'scales' });
   return figure.finish(3.0);
 }
 

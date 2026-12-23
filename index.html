@@ -31,12 +31,16 @@
         stroke-linecap="round" fill="none" />
     </svg>
   </button>
-  <!-- Only on touch screens, while she has a sword: strikes with it -->
-  <button id="strike" type="button" aria-label="Mit dem Schwert zuschlagen">
-    <svg viewBox="0 0 24 24" aria-hidden="true">
+  <!-- Only on touch screens: strikes with her sword while she has one, or fires in the airplane -->
+  <button id="strike" type="button" aria-label="Zuschlagen, im Flugzeug: feuern">
+    <svg class="sword" viewBox="0 0 24 24" aria-hidden="true">
       <path d="M 20.5 3 L 20 7.5 L 9.5 18 L 6 14.5 L 16.5 4 Z" />
       <path d="M 4 12.5 L 11.5 20 M 7 17 L 3.5 20.5" stroke="currentColor" stroke-width="2.6"
         stroke-linecap="round" fill="none" />
+    </svg>
+    <svg class="fire" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M 12 1.5 L 14.4 8.2 L 21.1 5.6 L 16.6 11.2 L 22.5 14.8 L 15.8 15.2 L 16.4 22
+        L 12 16.9 L 7.6 22 L 8.2 15.2 L 1.5 14.8 L 7.4 11.2 L 2.9 5.6 L 9.6 8.2 Z" />
     </svg>
   </button>
   <!-- Only on touch screens, while she flies the airplane: its nose goes down -->
@@ -55,41 +59,46 @@
 
   <!-- It gets dark when all hearts are gone and she falls asleep -->
   <div id="dark" aria-hidden="true"></div>
+  <!-- Black for a moment when Tinti has squirted ink into her face -->
+  <div id="ink" aria-hidden="true"></div>
 
   <div id="intro">
     <h1>Die Monsterinsel</h1>
     <p>
       Du bist auf einer großen Insel mitten im Meer. Es gibt Wälder, einen Dschungel, eine Wüste,
-      Seen mit einem Fluss, hohe Berge mit Schnee, einen Vulkan, der manchmal ausbricht, und
-      geheime Höhlen. Überall leben Monster: manche sind lieb, manche nicht. Auf der Wiese am
-      Start wohnt jedes in seinem eigenen Gehege. Schau sie dir an! Gleich daneben steht ein
-      Flugzeug auf der Startbahn, und an den Ufern liegen Boote.
+      Seen mit einem Fluss, hohe Berge mit Schnee und einer Hochebene, einen Vulkan, der manchmal
+      ausbricht, und geheime Höhlen. Überall leben Monster: manche sind lieb, manche nicht. Neben
+      dem Start steht ein Flugzeug auf der Startbahn, auf den Wiesen laufen Pferde herum, und an
+      den Ufern liegen Boote.
     </p>
     <div class="controls">
       <p><b>Mit Tastatur und Maus:</b> Laufen mit W A S D, Rennen mit der Umschalttaste,
         Springen mit der Leertaste. Umsehen mit den Pfeiltasten oder mit gedrückter Maus, dabei
         läuft sie in ihre Richtung weiter. Das Mausrad holt die Kamera näher, ganz nah siehst du
-        durch ihre Augen. E oder ein Klick schlägt mit dem Schwert zu, F wirft ein Stück
-        Fleisch. M zeigt die große Karte. P hält das Spiel an, H zeigt die Hilfe.</p>
+        durch ihre Augen. E oder ein Klick schlägt mit dem Schwert zu und feuert im Flugzeug, F
+        wirft ein Stück Fleisch. M zeigt die große Karte. P hält das Spiel an, H zeigt die
+        Hilfe.</p>
       <p class="without-gamepad"><b>Auf dem Tablet:</b> Links wischen zum Laufen, rechts wischen
         zum Umsehen, mit zwei Fingern näher heran. Der Pfeil unten rechts springt, der Knopf
-        darüber schlägt mit dem Schwert zu, der braune Knopf wirft Fleisch, der Knopf oben links
-        hält das Spiel an. Ein Tipp auf die Karte macht sie groß.</p>
+        darüber schlägt mit dem Schwert zu und feuert im Flugzeug, der braune Knopf wirft Fleisch,
+        der Knopf oben links hält das Spiel an. Ein Tipp auf die Karte macht sie groß.</p>
       <p class="without-gamepad"><b>Mit Controller:</b> Steck ihn an und drück einen Knopf
         darauf.</p>
       <p class="for-gamepad"><b>Mit Controller:</b> Laufen mit dem Steuerkreuz oder dem linken
         Stick, Umsehen mit den Schultertasten oder dem rechten Stick. Von den vier runden Knöpfen
-        springt der untere, der linke rennt, der rechte schlägt mit dem Schwert zu und der obere
-        wirft Fleisch. Start hält das Spiel an, Select zeigt die große Karte.</p>
+        springt der untere, der linke rennt, der rechte schlägt mit dem Schwert zu und feuert im
+        Flugzeug, der obere wirft Fleisch. Start hält das Spiel an, Select zeigt die große
+        Karte.</p>
       <p class="for-small-gamepad"><b>Mit Controller:</b> Laufen mit dem Steuerkreuz, Umsehen mit
-        L und R. B springt, Y festhalten: rennen. A schlägt mit dem Schwert zu, X wirft Fleisch.
-        Start hält das Spiel an, Select zeigt die große Karte.</p>
-      <p><b>Tipps:</b> Heb ein Schwert auf, dann kannst du dich wehren. In Boote und ins Flugzeug
-        steigst du ein, indem du daneben springst. Im Dschungel liegt Fleisch. Hat ein T-Rex
-        Fleisch gefressen, ist er zahm: Spring auf ihn und reite! Bei den Meerschweinchen wächst
-        Löwenzahn: Heb ihn auf und lauf zu einem Meerschweinchen. Dann folgt es dir und kämpft
-        für dich. Sind alle Herzen weg, wachst du am Start wieder auf, aber ohne deine
-        Sachen.</p>
+        L und R. B springt, Y festhalten: rennen. A schlägt mit dem Schwert zu und feuert im
+        Flugzeug, X wirft Fleisch. Start hält das Spiel an, Select zeigt die große Karte.</p>
+      <p><b>Tipps:</b> Lauf in ein Schwert hinein, dann hast du es und kannst dich wehren. Die
+        Karte zeigt, wo welche sind. Auf Pferde, in Boote und ins Flugzeug steigst du, indem du
+        daneben springst. Im Dschungel liegt Fleisch. Hat ein T-Rex Fleisch gefressen, ist er
+        zahm: Spring auf ihn und reite! Auf den Wiesen wächst Löwenzahn: Heb ihn auf und lauf zu
+        einem Meerschweinchen. Dann folgt es dir, kämpft für dich und fliegt mit dir im Flugzeug.
+        Trägt ein Flugsaurier eines weg, triff ihn vom Flugzeug aus, dann lässt er es los. Sind
+        alle Herzen weg, wachst du am Start wieder auf, aber ohne deine Sachen.</p>
     </div>
     <p class="for-gamepad for-small-gamepad"><b>Controller erkannt: Drück Start!</b></p>
     <button id="start" type="button" disabled>Die Insel entsteht …</button>
@@ -104,16 +113,18 @@
           <tr><th><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></th>
             <td>laufen: vor, nach links, zurück, nach rechts</td></tr>
           <tr><th><kbd>Umschalttaste</kbd></th><td>dabei festhalten: rennen</td></tr>
-          <tr><th><kbd>Leertaste</kbd></th><td>springen. Neben einem Boot, dem Flugzeug oder
-            einem zahmen T-Rex: einsteigen oder aufsteigen, noch einmal: wieder heraus</td></tr>
+          <tr><th><kbd>Leertaste</kbd></th><td>springen. Neben einem Pferd, einem Boot, dem
+            Flugzeug oder einem zahmen T-Rex: aufsteigen oder einsteigen, noch einmal: wieder
+            herunter oder heraus</td></tr>
           <tr><th><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> oder Maus ziehen</th>
             <td>umsehen, sie läuft dabei in ihre Richtung weiter</td></tr>
           <tr><th>Mausrad</th><td>näher heran oder weiter weg, ganz nah siehst du durch ihre
             Augen</td></tr>
           <tr><th><kbd>E</kbd> oder Klick</th><td>mit dem Schwert zuschlagen. So wehrst du dich
             gegen Monster, erntest Löwenzahn und befreist dich aus einer fleischfressenden
-            Pflanze.</td></tr>
-          <tr><th><kbd>F</kbd></th><td>ein Stück Fleisch werfen</td></tr>
+            Pflanze. Im Flugzeug: feuern</td></tr>
+          <tr><th><kbd>F</kbd></th><td>ein Stück Fleisch werfen. Frisst es keiner, kannst du es
+            wieder aufheben</td></tr>
           <tr><th><kbd>M</kbd> oder Klick auf die Karte</th><td>große Karte, noch einmal:
             wieder klein</td></tr>
           <tr><th><kbd>P</kbd> oder <kbd>Esc</kbd></th><td>Pause, noch einmal: weiter</td></tr>
@@ -123,27 +134,32 @@
           <p><b>Im Flugzeug:</b> <kbd>W</kbd> gibt Gas, <kbd>S</kbd> nimmt Gas weg und bremst am
             Boden, <kbd>A</kbd> und <kbd>D</kbd> fliegen Kurven. Ist es schnell genug, hebt es mit
             der <kbd>Leertaste</kbd> ab und steigt, mit der <kbd>Umschalttaste</kbd> sinkt es. Zum
-            Landen flach und langsam aufsetzen. Aussteigen geht, wenn es steht.</p>
-          <p><b>Gut zu wissen:</b> Fleisch, Schwerter und Löwenzahn hebst du auf, indem du
-            hindurchläufst. Besiegte Tiere geben auch Fleisch. Besiegte Monster kommen nach zwei
-            Minuten wieder. Die Sepia im Meer greift Boote an. Sind alle Herzen weg, wachst du am
-            Start wieder auf, aber ohne deine Sachen.</p>
+            Landen flach und langsam aufsetzen. Aussteigen geht, wenn es steht. <kbd>E</kbd>
+            festhalten: feuern. Das trifft nur Flugsaurier. Trägt einer ein Meerschweinchen in
+            sein Nest auf den Bergen, lässt er es dann fallen, und ihm passiert nichts.</p>
+          <p><b>Gut zu wissen:</b> Schwerter, Fleisch und Löwenzahn hebst du auf, indem du
+            hindurchläufst. Wo Schwerter sind, zeigt die Karte. Eines liegt in einer Vitrine tief
+            in der Kristallhöhle. Pferde lassen dich immer reiten und warten, wo du absteigst.
+            Besiegte Tiere geben auch Fleisch. Besiegte Monster kommen nach zwei Minuten wieder.
+            Im Meer greift die Sepia Boote an, und Tinti spritzt dir Tinte ins Gesicht: Nach drei
+            Sekunden siehst du wieder etwas. Sind alle Herzen weg, wachst du am Start wieder auf,
+            aber ohne deine Sachen.</p>
           <p><b>Auf dem Tablet:</b> Links wischen zum Laufen, weit wischen zum Rennen. Rechts
             wischen zum Umsehen, mit zwei Fingern näher heran. Der rote Pfeil springt, der graue
             Knopf schlägt mit dem Schwert zu, der braune wirft Fleisch, der oben links hält das
             Spiel an. Ein Tipp auf die Karte macht sie groß. Im Flugzeug: links nach oben wischen
-            gibt Gas, der rote Pfeil steigt, der blaue sinkt.</p>
+            gibt Gas, der rote Pfeil steigt, der blaue sinkt, der graue Stern feuert.</p>
           <p class="without-gamepad"><b>Mit Controller:</b> Steck ihn an und drück einen Knopf
             darauf. Dann steht hier, was die Knöpfe tun.</p>
           <p class="for-gamepad"><b>Mit Controller:</b> Steuerkreuz oder linker Stick: laufen.
             Unterer Knopf: springen und einsteigen. Linker Knopf festhalten: rennen. Rechter
             Knopf: zuschlagen. Oberer Knopf: Fleisch werfen. Schultertasten oder rechter Stick:
             umsehen. Start: Pause. Select: Karte. Im Flugzeug: nach oben drücken gibt Gas, der
-            untere Knopf steigt, der linke sinkt.</p>
+            untere Knopf steigt, der linke sinkt, der rechte feuert.</p>
           <p class="for-small-gamepad"><b>Mit Controller:</b> Steuerkreuz: laufen. B: springen und
             einsteigen. Y festhalten: rennen. A: zuschlagen. X: Fleisch werfen. L und R: umsehen.
             Start: Pause. Select: Karte. Im Flugzeug: nach oben drücken gibt Gas, B steigt, Y
-            sinkt.</p>
+            sinkt, A feuert.</p>
         </div>
       </div>
       <p id="pauseHint">Weiter mit <kbd>P</kbd>, Hilfe mit <kbd>H</kbd>.
@@ -185,15 +201,19 @@
   <script src="dragon.js"></script>
   <script src="dino.js"></script>
   <script src="trex.js"></script>
+  <script src="ride.js"></script>
   <script src="caveman.js"></script>
   <script src="antenna.js"></script>
   <script src="puschel.js"></script>
   <script src="plant.js"></script>
+  <script src="swords.js"></script>
   <script src="bats.js"></script>
   <script src="spider.js"></script>
   <script src="guinea.js"></script>
+  <script src="pterosaur.js"></script>
   <script src="fight.js"></script>
   <script src="boats.js"></script>
+  <script src="tinti.js"></script>
   <script src="runway.js"></script>
   <script src="plane.js"></script>
   <script src="player.js"></script>
@@ -201,7 +221,6 @@
   <script src="controls.js"></script>
   <script src="gamepad.js"></script>
   <script src="volcano.js"></script>
-  <script src="showcase.js"></script>
   <script src="map.js"></script>
   <script src="game.js"></script>
 </body>

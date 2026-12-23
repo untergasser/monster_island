@@ -61,7 +61,7 @@ module.exports = async (browser, check) => {
     return depth < BOAT_DRAFT + 0.1 || depth > 1.3 || toLand > 14;
   }).map((boat) => `${boat.x.toFixed(0)}, ${boat.z.toFixed(0)}`));
   const count = await browser.run(() => tester.all('Boot').length);
-  check('the boats lie in shallow water near the land', count === 13 && badPlaces.length === 0,
+  check('the boats lie in shallow water near the land', count === 15 && badPlaces.length === 0,
     badPlaces.length === 0 ? `${count} boats` : badPlaces.join(' and '));
 
   // In, away from the shore, back to the shore, out

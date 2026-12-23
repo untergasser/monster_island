@@ -12,6 +12,7 @@ const DINO_RUN = 5;               // meters per second when it hunts
 const WHIP_REACH = 2.6;           // meters: so near it goes to its victim to whip it
 const TAIL_REACH = 4;             // meters: so far its tail reaches, if it cannot get nearer
 const WHIP_PAUSE = 3;             // seconds between two whips
+const WHIRL_TIME = 1;             // seconds to whirl around after it has looked at its victim
 const WHIP_SPEED = 11;            // meters per second: so fast its victim flies away
 const DINO_ROAM = 110;            // meters around its cave where it hunts at night
 
@@ -34,7 +35,7 @@ function startInCave(creature, number) {
   const cave = CAVES[number % CAVES.length];
   creature.dino = { state: 'cave', cave, along: 15 + dinoRandom() * (cave.lengths.at(-1) - 25),
     direction: dinoRandom() < 0.5 ? -1 : 1, nextWhip: 0, reach: WHIP_REACH, goalX: 0, goalZ: 0,
-    timer: 0 };
+    timer: 0, facedAt: -Infinity };
   creature.cave = cave;
   creature.whipping = 0;
   followTunnel(creature, 0, 0);
@@ -44,27 +45,43 @@ function startInCave(creature, number) {
     flat place in front of the entrance). */
 function followTunnel(creature, step, seconds) {
   const dino = creature.dino;
+  const { along } = dino;
+  const { x, y, z } = creature;
   const total = dino.cave.lengths.at(-1);
   dino.along = clamp(dino.along + step, -DOOR_WAY, total - 4);
   const spot = caveSpot(dino.cave, dino.along);
   creature.x = spot.x;
   creature.z = spot.z;
   creature.y = spot.floor;
+  if (step !== 0 && walksIntoPlayer(creature, x, z)) {
+    dino.along = along;
+    Object.assign(creature, { x, y, z, speed: 0 });
+    return;
+  }
   const sign = step < 0 ? -1 : 1;
   turnToward(creature, Math.atan2(spot.alongX * sign, spot.alongZ * sign), seconds * 6 + 0.001);
   creature.speed = Math.abs(step) / Math.max(seconds, 0.001);
   creature.stride += Math.abs(step);
 }
 
-/** It turns its tail toward its victim, and whips it away: the tail unrolls (see uncurlOf()). */
+/** First it looks at its victim. Then it whirls around, so that its tail is toward the victim, and
+    whips it away: the tail unrolls (see uncurlOf()). */
 function whipAway(creature, target, seconds, time) {
+  const { dino } = creature;
   const dx = target.x - creature.x;
   const dz = target.z - creature.z;
-  turnToward(creature, Math.atan2(-dx, -dz), seconds * 10);
   creature.speed = lerp(creature.speed, 0, Math.min(1, seconds * 8));
-  let away = Math.atan2(-dx, -dz) - creature.heading;
-  away = Math.atan2(Math.sin(away), Math.cos(away));
-  if (Math.abs(away) > 0.6 || time < creature.dino.nextWhip) {
+  if (creature.whipping > 0) {
+    return;                                       // its tail is still unrolled
+  }
+  if (time < dino.nextWhip || time - dino.facedAt > WHIRL_TIME) {
+    if (turnToTarget(creature, target, seconds, 6)) {
+      dino.facedAt = time;
+    }
+    return;
+  }
+  turnToward(creature, Math.atan2(-dx, -dz), seconds * 10);
+  if (!looksAt(creature, { x: creature.x - dx, z: creature.z - dz }, 0.6)) {
     return;
   }
   creature.whipping = 1;
@@ -79,8 +96,9 @@ function whipAway(creature, target, seconds, time) {
       hurtCreature(target, time);                 // a guinea pig is hit when it lands
     }
   }
-  creature.dino.nextWhip = time + WHIP_PAUSE;
-  creature.dino.reach = WHIP_REACH;
+  dino.nextWhip = time + WHIP_PAUSE;
+  dino.facedAt = -Infinity;
+  dino.reach = WHIP_REACH;
   creature.huntTime = 0;
 }
 
@@ -211,16 +229,3 @@ RETURNS.dino = (creature) => {
   creature.whipping = 0;
   followTunnel(creature, 0, 0);
 };
-
-/** The Dunkeldino of the field shows its whip at the end of its way. */
-function showWhip(creature, seconds) {
-  creature.whipping = Math.max(0, (creature.whipping ?? 0) - seconds / WHIP_TIME);
-  creature.uncurl = uncurlOf(creature.whipping);
-  if (creature.speed < 0.3 && creature.whipping === 0 && !creature.hasWhipped) {
-    creature.whipping = 1;
-    creature.hasWhipped = true;
-  }
-  if (creature.speed > 0.3) {
-    creature.hasWhipped = false;
-  }
-}

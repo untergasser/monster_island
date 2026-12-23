@@ -25,16 +25,22 @@ is Three.js (`three.js`, copied from animal_valley).
     `hitTarget()` (guinea.js): the guinea pigs that follow the player are attacked first.
     Whoever looks for the player asks `isPlayerThere()` (fight.js) before: nobody notices her in
     the airplane or while she sleeps.
-11. Shots, bites and the rider use fixed places on the figures (`pointOf()` in lightning.js,
-    `SEAT_HEIGHT` in trex.js, `PLANE_SEAT` in plane.js): adapt them when a figure changes its shape.
+11. Shots, bites and riders use fixed places on the figures (`pointOf()` in lightning.js, `MOUNTS`
+    in ride.js, `PLANE_SEAT` in plane.js, `PET_SEATS` in guinea.js): adapt them when a figure
+    changes its shape.
 12. A monster that runs after somebody asks `staysOnHunt()` (creatures.js): it gives up after a
-    while and does not leave its area.
+    while and does not leave its area. Before every attack it asks `turnToTarget()` (creatures.js):
+    it only attacks whom it looks at.
+13. All files share one global scope: a name that another file already uses replaces that one
+    without any message. Look for it before giving a new name.
 
 ## As decided by the user
 
 - Much larger world than animal_valley, with mountains, walkable caves and a big sea around the
   island. Since 2026-12-21: trees, plants, stones and rocks realistic and detailed; monsters
   detailed and cute, but still recognizable as the drawings.
+- Since 2026-12-23 the island is larger in the north. There is a high plateau for the Neandertaler
+  and future monsters, and the mountains around it are gentle enough to walk almost everywhere.
 - The player controls one figure: the drawing `spieler_frau`.
 - The monsters of the drawings walk through the landscape; drawings that are no monsters (horse,
   butterfly, water lily, coral, airplane, swords) are part of the world.
@@ -46,26 +52,34 @@ is Three.js (`three.js`, copied from animal_valley).
 - Since 2026-12-22: the island is four times as large in area, with a snowy mountain range, two
   lakes joined by a river with a waterfall that flows into the sea, a desert and a jungle.
 - The volcano erupts from time to time and throws lumps onto its slopes, which disappear again.
-- Trees, cacti, stones, rocks and fences cannot be walked through: she bounces off and walks on
-  beside them in the same direction.
+- Trees, cacti, stones and rocks cannot be walked through: she bounces off and walks on beside
+  them in the same direction. Stones are as solid as one sees them, she can stand on them.
 - One can look in all directions, independently of the direction in which she walks.
-- At the start a field with pens: every kind of creature walks to and fro in its own pen, with a
-  numbered sign. The creatures are discussed there one by one, so their numbers must not change:
-  the sign of the airplane, number 17, stands beside the start.
+- At the start is a meadow. The pens in which every kind of creature was shown are gone since
+  2026-12-23, they were only for working on the figures.
 - Day and night, rain and thunderstorms (weather.js). Since 2026-12-22 the monsters get their
   specialities one by one, as the user describes them: each in its own file (flames.js,
   leaves.js, lightning.js, dragon.js, dino.js, trex.js, caveman.js, antenna.js, puschel.js,
-  plant.js, bats.js, spider.js, guinea.js), what a hit costs in `HIT_RULES` (player.js).
+  plant.js, bats.js, spider.js, guinea.js, pterosaur.js, tinti.js), what a hit costs in `HIT_RULES`
+  (player.js).
 - Since 2026-12-23 monsters can be defeated (fight.js): most bear 3 blows, T-Rex and Dunkeldino 6,
   the Bossdrache 12. They fall over, sink into the ground after some seconds and are back at their
   home after two minutes. Killed animals give meat, dandelions can be cut with the sword.
 - Without hearts she wakes up at the start with five hearts, but without everything she had.
 - Nobody walks through a monster. Monsters follow her only for a while and within their area.
+- She takes a sword by walking into it. Swords are at places that one finds, the map shows them
+  (swords.js). Meat that she has thrown she can pick up again.
+- She can ride horses at any time and a T-Rex when it is tame (ride.js).
 - Boats lie at the lakes and the sea (boats.js). The Sepia has no boat, it attacks boats that come
-  too near.
-- The airplane (plane.js, runway.js) starts and lands on a runway and flies like a real one. It is
-  only there to look around: nobody notices or attacks it. After a crash she stands or swims where
-  it came down and keeps everything, and the airplane is on its runway again.
+  too near. Tinti comes to her in the sea and squirts ink into her face: the screen is black for
+  three seconds, then Tinti is far away.
+- The airplane (plane.js, runway.js) starts and lands on a runway and flies like a real one. Nobody
+  notices or attacks it. After a crash she stands or swims where it came down and keeps everything,
+  and the airplane is on its runway again. Her guinea pigs fly with her and survive a crash too.
+- The Flugsaurier carry guinea pigs to their nests on the peaks. The airplane can fire, but its
+  shots hit only them: then they drop the guinea pig, which survives, flee to their nest and try
+  again from there. A guinea pig that is gone crawls out of the ground after three minutes, where
+  it was caught.
 - The Antennenmonster throws its claws like small daggers. The Puschel has no feet. No stone and
   no tree hangs in the air.
 
@@ -84,9 +98,9 @@ $LIMIT node tools/measure.js  # after changes of the island, plants or figures
 
 The tests do not see how it looks. Therefore also in the browser, by double-click and via a local
 web server: introduction, walking, running, jumping, swimming in the sea, a lake and the river,
-bumping into a tree, looking around while walking, a cave, the field with the pens, striking with
-the sword, rowing a boat, starting, flying a curve and landing with the airplane, an eruption
-(`volcano.userData.nextEruption = 0`), the map (click and M), pause and help (P, Esc, H), touch
-with its pause button, a wide, a tall and a narrow window, rain, a thunderstorm and the night
-(`setWeather('storm')`, `setDayTime('night')`). The console must stay empty. In the console,
-`player`, `view`, `creatures`, `showcase`, `volcano`, `weather` and `game` can be changed.
+bumping into a tree and a rock, looking around while walking, a cave, the high plateau, striking
+with the sword, riding a horse, rowing a boat, starting, flying a curve, firing and landing with the
+airplane, an eruption (`volcano.userData.nextEruption = 0`), the map (click and M), pause and help
+(P, Esc, H), touch with its pause button, a wide, a tall and a narrow window, rain, a thunderstorm
+and the night (`setWeather('storm')`, `setDayTime('night')`). The console must stay empty. In the
+console, `player`, `view`, `creatures`, `volcano`, `weather` and `game` can be changed.

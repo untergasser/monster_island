@@ -51,7 +51,7 @@ module.exports = async (browser, check) => {
   await browser.play(0.1);
   const inPlane = await lookAtButtons();
   check('the buttons fit to what she does', onFoot === 'jump strike throw'
-    && inPlane === 'jump sink', `${onFoot} -> ${inPlane}`);
+    && inPlane === 'jump sink strike', `${onFoot} -> ${inPlane}`);
 
   // The stick gives gas, and the red arrow lifts the nose as long as it is held
   const pilot = () => browser.run(() => ({ isRolling: tester.plane.isRolling,

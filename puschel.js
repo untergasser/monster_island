@@ -8,6 +8,7 @@
 const PUFF_REACH = 1.5;           // meters: so near it bites
 const PUFF_PAUSE = 4;             // seconds between two bites
 const PUFF_THROW = 8;             // meters per second: so fast she flies away
+const PUFF_TURN = 7;              // radians per second: so fast it turns toward her
 
 /** For every update of a Puschel: it hops around, and bites who comes too near. */
 function movePuff(creature, seconds, time) {
@@ -17,10 +18,12 @@ function movePuff(creature, seconds, time) {
   const distance = Math.hypot(dx, dz);
   const isNear = distance < PUFF_REACH && Math.abs(player.y - creature.y) < 1.5;
   if (isNear && time >= creature.nextBite && player.flung === null && isPlayerThere()) {
-    turnToward(creature, Math.atan2(dx, dz), 10);
-    const away = Math.max(0.01, distance);
-    flingPlayer((dx / away) * PUFF_THROW, (dz / away) * PUFF_THROW, false);
-    creature.nextBite = time + PUFF_PAUSE;
+    creature.speed = 0;
+    if (turnToTarget(creature, player, seconds, PUFF_TURN)) {
+      const away = Math.max(0.01, distance);
+      flingPlayer((dx / away) * PUFF_THROW, (dz / away) * PUFF_THROW, false);
+      creature.nextBite = time + PUFF_PAUSE;
+    }
     return;
   }
   walkAround(creature, seconds);

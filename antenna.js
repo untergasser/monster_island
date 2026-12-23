@@ -9,13 +9,13 @@
 const CLAW_RANGE = 18;            // meters: so far it throws
 const CLAW_PAUSE = 7;             // seconds between two throws
 const CLAWS_GROW = 2;             // seconds until its claws have grown again
+const CLAW_TURN = 4;              // radians per second: so fast it turns toward her
 
-/** Both hands throw a claw toward her. Every claw can hit on its own. isHarmless: on the
-    field, they hit nobody. */
-function throwClaws(creature, to, isHarmless) {
+/** Both hands throw a claw toward her. Every claw can hit on its own. */
+function throwClaws(creature, to) {
   for (const side of [-1, 1]) {
     const [x, y, z] = pointOf(creature, side * 0.6, 1.5, 0.2);
-    throwShot('claw', { x, y, z }, to, creature, {}, isHarmless);
+    throwShot('claw', { x, y, z }, to, creature, {});
   }
   creature.hasClaws = false;
   creature.throwing = 1;
@@ -31,25 +31,14 @@ function moveAntennaMonster(creature, seconds, time) {
   }
   const target = playerOrPet(creature, CLAW_RANGE);
   if (creature.isSeen && target !== null && time >= creature.nextThrow) {
-    turnToward(creature, Math.atan2(target.x - creature.x, target.z - creature.z), 10);
-    throwClaws(creature, middleOf(target), false);
-    creature.nextThrow = time + CLAW_PAUSE;
+    creature.speed = lerp(creature.speed, 0, Math.min(1, seconds * 8));
+    if (turnToTarget(creature, target, seconds, CLAW_TURN)) {
+      throwClaws(creature, middleOf(target));
+      creature.nextThrow = time + CLAW_PAUSE;
+    }
     return;
   }
   walkAround(creature, seconds);
 }
 
 WAYS.antenna = moveAntennaMonster;
-
-/** The Antennenmonster of the field throws harmless claws at the end of its way. */
-function showClaws(creature, time) {
-  creature.nextThrow = creature.nextThrow ?? 0;
-  if (time > creature.nextThrow - CLAW_PAUSE + CLAWS_GROW) {
-    creature.hasClaws = true;
-  }
-  if (creature.speed < 0.3 && time >= creature.nextThrow) {
-    const goal = pointOf(creature, 0, 0, 8);
-    throwClaws(creature, { x: goal[0], y: groundHeight(goal[0], goal[2]), z: goal[2] }, true);
-    creature.nextThrow = time + CLAW_PAUSE;
-  }
-}

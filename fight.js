@@ -69,8 +69,10 @@ function letGo(creature) {
     player.isOnGround = false;
   }
   for (const pig of creatures) {
-    if (pig.snatchedBy === creature || pig.heldBy === creature) {
-      Object.assign(pig, { snatchedBy: null, heldBy: null });
+    if (pig.snatchedBy === creature) {
+      dropGuineaPig(pig);                                // see guinea.js
+    } else if (pig.heldBy === creature) {
+      pig.heldBy = null;
       flingCreature(pig, 0, 0);
     }
   }
@@ -80,8 +82,8 @@ function letGo(creature) {
 /** How high a creature lies: on the ground, on the floor of its cave, or on the water. */
 function bottomBelow(creature) {
   const { x, y, z, kind } = creature;
-  if (kind.way === 'swim') {
-    return kind.depth;
+  if (kind.depth !== undefined) {
+    return kind.depth;                                   // it swims in the sea
   }
   if (creature.cave !== null) {
     return floorAt(x, y + 0.5, z).height;

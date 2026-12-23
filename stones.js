@@ -69,7 +69,8 @@ function makeStoneMaterial(settings = {}) {
           stoneSpot = instanceMatrix * stoneSpot;
         #endif
         stonePlace = (modelMatrix * stoneSpot).xyz;
-        vec2 corner = stonePlace.xz / ${GROUND_CELL.toFixed(1)} + ${(GRID_COUNT / 2).toFixed(1)};
+        vec2 corner = (stonePlace.xz - vec2(${GROUND_WEST.toFixed(1)}, ${GROUND_NORTH.toFixed(1)}))
+          / ${GROUND_CELL.toFixed(1)} + 0.5;
         stoneTop = texture2D(onStones, corner / ${GRID_COUNT.toFixed(1)});
         stoneTop.rgb *= stoneTop.rgb;`);
     shader.fragmentShader = shader.fragmentShader

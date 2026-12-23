@@ -5,13 +5,15 @@
  */
 'use strict';
 
-/** The two bones of a wing that beats up and down. at: the shoulder, joint: where it bends. */
-function addWingBones(figure, body, side, at, joint, { amount, speed, outer = 0.6 }) {
+/** The two bones of a wing that beats up and down. at: the shoulder, joint: where it bends. fold:
+    how far the wing is folded up while it does not fly, or null if it always flies. */
+function addWingBones(figure, body, side, at, joint, { amount, speed, outer = 0.6, fold = null }) {
   const wing = figure.bone(side < 0 ? 'leftWing' : 'rightWing', at, body);
   const tip = figure.bone('wingTip', joint, wing);
   const phase = side < 0 ? Math.PI : 0;
-  moves(wing, 'flap', 'z', amount, phase, speed);
-  moves(tip, 'flap', 'z', amount * outer, phase - 1, speed);
+  const marks = (share) => (fold === null ? {} : { flight: true, fold: side * fold * share });
+  moves(wing, 'flap', 'z', amount, phase, speed, marks(1));
+  moves(tip, 'flap', 'z', amount * outer, phase - 1, speed, marks(0.8));
   return [wing, tip];
 }
 
@@ -111,7 +113,7 @@ function buildBat(variant, isNear) {
 // ----- Flugsaurier -----
 
 /** An orange flying lizard with two huge round wings, a black zigzag along its back, a round
-    head on a long neck, a pointed tail and claws that carry guinea pigs away (guinea.js). */
+    head on a long neck, a pointed tail and claws that carry guinea pigs away (pterosaur.js). */
 function buildPterosaur(variant, isNear) {
   const figure = new Figure(isNear);
   const orange = '#f08a2a';
@@ -187,7 +189,7 @@ function buildPterosaur(variant, isNear) {
   for (const side of [-1, 1]) {
     const shoulder = [side * 0.22, 0.08, 0.3];
     const bones = addWingBones(figure, body, side, shoulder, [side * 1.75, 0.14, 0.62],
-      { amount: 0.42, speed: 3, outer: 0.7 });
+      { amount: 0.42, speed: 3, outer: 0.7, fold: 0.95 });
     const alongWing = (x) => (x * side - 0.22) / 1.53;
     const skin = figure.bentShapes(bones, alongWing, 'leather');
     // One big round wing, as in the drawing: from the shoulder to the hips, round at its end

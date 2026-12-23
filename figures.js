@@ -243,7 +243,8 @@ function eyeRing(from, to, corners) {
     middle: the point between both eyes. apart: from there to each eye. size: the radius of an
     eye. turn: how far the eyes look outward. look: where the pupils look, [outward, up] in
     radians. iris: its color. pupil: how large iris and pupil are, in radians. lid: the color of
-    the eyelids. open: how far they are open, 1 is wide open. angry: how much they are tilted. */
+    the eyelids. open: how far they are open, 1 is wide open. angry: how much they are tilted down
+    to the nose; tilted the other way, below 0, they look sad. */
 function addEyes(figure, head, options) {
   const { middle, apart, size, turn = 0.25, look = [0, 0], iris = '#5b3a21', white = WHITE,
     pupil = [0.95, 0.62], lid = null, open = 0.75, angry = 0, material } = options;

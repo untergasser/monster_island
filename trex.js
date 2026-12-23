@@ -1,10 +1,10 @@
 /*
  * The T-Rexes live in the jungle. A wild T-Rex hunts the player and other monsters that come
  * near and bites them: its bite costs the player a heart. In the jungle lie legs of meat: the
- * player picks them up when she walks over them and throws them with F (or the meat button).
- * A T-Rex that has eaten meat is tame for a while: she can jump onto it and ride it, and it
- * bites the monsters it meets. Jumping again, she gets off. Their bodies are in reptiles.js, the
- * legs of meat in animals.js.
+ * player picks them up when she walks over them and throws them with F (or the meat button). What
+ * nobody has eaten she can pick up again. A T-Rex that has eaten meat is tame for a while: she can
+ * ride it (ride.js), and it bites the monsters it meets. Their bodies are in reptiles.js, the legs
+ * of meat in animals.js.
  */
 'use strict';
 
@@ -14,8 +14,6 @@ const BITE_REACH = 3.3;           // meters from its middle: so far its jaws rea
 const BITE_PAUSE = 3;             // seconds between two bites
 const MEAT_NOTICE = 30;           // meters: so far a T-Rex smells thrown meat
 const TAME_TIME = 180;            // seconds it stays tame after eating
-const RIDE_SPEED = [6, 10];       // meters per second when she rides: walking, running
-const SEAT_HEIGHT = 1.74;         // where she sits: her feet would be so high above its feet
 const MEAT_COUNT = 16;            // legs of meat in the jungle
 const MEAT_BACK = 120;            // seconds until a picked up leg of meat lies there again
 const MOST_MEAT = 3;              // she can carry so many
@@ -64,16 +62,27 @@ function throwMeat(angle) {
   meatPieces.userData.flying.push({ ...from, ...arcSpeeds(from, to, 9), turn: 0 });
 }
 
+/** Does she walk over this leg of meat, and can she carry one more? A T-Rex under her would eat
+    it. */
+function canTakeMeat({ x, y, z }) {
+  const isNear = Math.hypot(x - player.x, z - player.z) < 1.3 && Math.abs(y - player.y) < 2;
+  const isOnTrex = player.riding !== null && player.riding.kind.way === 'trex';
+  return isNear && player.meat < MOST_MEAT && !isOnTrex && isPlayerThere();
+}
+
 /** For every picture: she picks up meat, thrown meat flies and lands, and all is drawn. */
 function moveMeat(seconds, time) {
   const data = meatPieces.userData;
   for (const piece of data.lying) {
-    const isThere = time >= piece.backAt;
-    const isNear = Math.hypot(piece.x - player.x, piece.z - player.z) < 1.3;
-    const isOnFoot = player.riding === null && player.plane === null;
-    if (isThere && isNear && player.meat < MOST_MEAT && isOnFoot) {
+    if (time >= piece.backAt && canTakeMeat(piece)) {
       player.meat += 1;
       piece.backAt = time + MEAT_BACK;
+    }
+  }
+  for (const bait of data.bait) {
+    if (canTakeMeat(bait)) {
+      player.meat += 1;
+      bait.until = 0;                      // what she has thrown she can take back
     }
   }
   const flying = [];
@@ -130,15 +139,13 @@ function bite(creature, prey, time) {
   hurtCreature(prey, time, isOnHerSide(creature));
 }
 
-/** Toward a place at a speed; it bites who is in front of its jaws. */
+/** After its prey, always turned toward it; it bites who is in front of its jaws. */
 function huntOrBite(creature, prey, seconds, time) {
-  const dx = prey.x - creature.x;
-  const dz = prey.z - creature.z;
-  turnToward(creature, Math.atan2(dx, dz), seconds * 4);
-  if (Math.hypot(dx, dz) < BITE_REACH) {
+  const isFacing = turnToTarget(creature, prey, seconds, 4);
+  if (Math.hypot(prey.x - creature.x, prey.z - creature.z) < BITE_REACH) {
     creature.huntTime = 0;
     creature.speed = lerp(creature.speed, 0, Math.min(1, seconds * 6));
-    if (time >= creature.trex.nextBite) {
+    if (isFacing && time >= creature.trex.nextBite) {
       bite(creature, prey, time);
     }
     return;
@@ -171,7 +178,7 @@ function bringTrexHome(creature, time) {
 }
 
 /** For every update of a T-Rex: it goes to meat and eats it, hunts and bites, or walks around.
-    While she rides it, she steers it (see rideTrex()). */
+    While she rides it, she steers it (see rideOn() in ride.js). */
 function moveTrex(creature, seconds, time) {
   if (creature.trex === undefined) {
     creature.trex = { tameUntil: 0, nextBite: 0, eating: 0 };
@@ -220,71 +227,13 @@ RETURNS.trex = (creature) => {
   creature.trex = { tameUntil: 0, nextBite: 0, eating: 0 };
 };
 
-/** Is there a tame T-Rex near her, onto which she can jump? */
-function tameTrexNear() {
-  for (const creature of creatures) {
-    const isTame = creature.trex !== undefined && game.time < creature.trex.tameUntil;
-    const distance = Math.hypot(creature.x - player.x, creature.z - player.z);
-    if (isTame && creature.fallen === null && distance < 3.5) {
-      return creature;
-    }
+/** While she rides it, it bites the monsters that come in front of its jaws, see ride.js. It stays
+    tame as long as she sits on it. */
+function biteWhileRidden(creature, time) {
+  const { trex } = creature;
+  trex.tameUntil = Math.max(trex.tameUntil, time + 60);
+  const prey = findEnemy(creature, BITE_REACH);
+  if (prey !== null && looksAt(creature, prey, 1) && time >= trex.nextBite) {
+    bite(creature, prey, time);
   }
-  return null;
-}
-
-/** Onto the back of the T-Rex, or down beside it. */
-function mountOrDismount() {
-  if (player.riding !== null) {
-    const trex = player.riding;
-    player.riding = null;
-    trex.trex.tameUntil = Math.max(trex.trex.tameUntil, game.time + 60);
-    player.x = trex.x + Math.cos(trex.heading) * 2.5;
-    player.z = trex.z - Math.sin(trex.heading) * 2.5;
-    player.y = groundHeight(player.x, player.z);
-    player.fallSpeed = 0;
-    return true;
-  }
-  const trex = tameTrexNear();
-  if (trex === null) {
-    return false;
-  }
-  player.riding = trex;
-  return true;
-}
-
-/** Can the T-Rex go from here to there? Not up too steep a slope, not into deep water. */
-function canTrexStep(trex, toX, toZ) {
-  const rise = groundHeight(toX, toZ) - groundHeight(trex.x, trex.z);
-  const length = Math.hypot(toX - trex.x, toZ - trex.z);
-  return rise <= STEEPEST * length + 0.05 && isDry(toX, toZ, -0.8);
-}
-
-/** She rides: her keys or the stick steer the T-Rex, and she sits on its back. It bites the
-    monsters it meets. */
-function rideTrex(seconds, command, cameraAngle, time) {
-  const trex = player.riding;
-  trex.trex.tameUntil = Math.max(trex.trex.tameUntil, time + 60);
-  const goal = wantedHeading(command, cameraAngle);
-  let speed = 0;
-  if (goal !== null) {
-    let turn = goal - trex.heading;
-    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
-    trex.heading += turn * Math.min(1, seconds * 4);
-    const strength = Math.min(1, Math.hypot(command.forward, command.right));
-    speed = (command.isRunning ? RIDE_SPEED[1] : RIDE_SPEED[0]) * strength;
-  }
-  stepAhead(trex, seconds, speed, (x, z) => canTrexStep(trex, x, z));
-  const prey = findEnemy(trex, BITE_REACH);
-  if (prey !== null && time >= trex.trex.nextBite) {
-    bite(trex, prey, time);
-  }
-  // She sits on its back, just behind its neck, and goes up and down with its steps
-  player.heading = trex.heading;
-  player.x = trex.x - Math.sin(trex.heading) * 0.15;
-  player.z = trex.z - Math.cos(trex.heading) * 0.15;
-  player.y = trex.y + SEAT_HEIGHT + trex.lift;
-  player.speed = 0;
-  player.isOnGround = true;
-  player.isSwimming = false;
-  player.cave = null;
 }

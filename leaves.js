@@ -116,7 +116,7 @@ function fallLikeALeaf(creature, seconds) {
 
 /** A spray of acid from its mouth: small drops in a narrow fan that arrive one after the other.
     Only one drop of a spray can hit. */
-function sprayAcid(creature, place, isHarmless) {
+function sprayAcid(creature, place) {
   const volley = {};
   const mouth = { x: creature.x + Math.sin(creature.heading) * 0.15, y: creature.y + 0.95,
     z: creature.z + Math.cos(creature.heading) * 0.15 };
@@ -125,7 +125,7 @@ function sprayAcid(creature, place, isHarmless) {
     const to = { x: mouth.x + (place.x - mouth.x) * farther + (leafRandom() - 0.5) * 0.6,
       y: place.y + (leafRandom() - 0.5) * 0.5,
       z: mouth.z + (place.z - mouth.z) * farther + (leafRandom() - 0.5) * 0.6 };
-    throwShot('acid', mouth, to, creature, volley, isHarmless);
+    throwShot('acid', mouth, to, creature, volley);
   }
 }
 
@@ -159,17 +159,15 @@ function fightOnGround(creature, seconds) {
     return;
   }
   leaf.alone = 0;
-  const dx = place.x - creature.x;
-  const dz = place.z - creature.z;
-  const distance = Math.hypot(dx, dz);
-  turnToward(creature, Math.atan2(dx, dz), seconds * 4);
+  const distance = Math.hypot(place.x - creature.x, place.z - creature.z);
+  const isFacing = turnToTarget(creature, place, seconds, 4);
   if (distance > SPRAY_RANGE * 0.8) {
     stepAhead(creature, seconds, creature.kind.speed, onLand);
     return;
   }
   creature.speed = lerp(creature.speed, 0, Math.min(1, seconds * 5));
-  if (leaf.nextSpray <= 0) {
-    sprayAcid(creature, place, false);
+  if (isFacing && leaf.nextSpray <= 0) {
+    sprayAcid(creature, place);
     leaf.nextSpray = SPRAY_PAUSE;
   }
 }
@@ -231,15 +229,3 @@ function moveLeaf(creature, seconds) {
 
 WAYS.leaf = moveLeaf;
 RETURNS.leaf = sitDown;
-
-/** The Blattmonster of the field shows how it sprays: when it stands at the end of its way,
-    harmless acid flies a few meters ahead, at most every five seconds. */
-function showSpraying(creature, seconds) {
-  creature.nextSpray = (creature.nextSpray ?? 0) - seconds;
-  if (creature.speed < 0.3 && creature.nextSpray <= 0) {
-    const goal = { x: creature.x + Math.sin(creature.heading) * 6, y: SHOWCASE.level + 0.5,
-      z: creature.z + Math.cos(creature.heading) * 6 };
-    sprayAcid(creature, goal, true);
-    creature.nextSpray = SPRAY_PAUSE;
-  }
-}

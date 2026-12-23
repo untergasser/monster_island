@@ -236,7 +236,8 @@ const STILL = {
 
 /** What the animation has to remember from one picture to the next one. */
 const girl = { parts: null, time: 0, phase: 0, stride: 0, walk: 0, run: 0, air: 0, swim: 0, ride: 0,
-  row: 0, fly: 0, sleep: 0, squat: 0, fell: 0, heading: 0, sway: 0, blink: 2 };
+  row: 0, fly: 0, sleep: 0, squat: 0, fell: 0, heading: 0, sway: 0, blink: 2,
+  mount: null };                        // what she rides or has ridden last
 
 /** Standing: she breathes and looks around a little. */
 function standPose(time) {
@@ -305,8 +306,22 @@ function swimPose(time) {
   };
 }
 
+/** Sitting on a horse, her legs hang down on both sides, her hands hold its mane. */
+function rideHorsePose() {
+  const horse = girl.mount;
+  const gallop = clamp(horse.speed / 9, 0, 1);
+  const rock = 0.09 * gallop * Math.sin(horse.steps * 2);
+  return { ...STILL, hipL: -0.85, hipR: -0.85, spreadL: 0.62, spreadR: 0.62, kneeL: 1.0, kneeR: 1.0,
+    footL: -0.25, footR: -0.25, armL: -0.95 + rock, armR: -0.95 + rock, wideL: 0.02, wideR: 0.02,
+    elbowL: 0.45 - rock, elbowR: 0.45 - rock, chestX: 0.06 + 0.2 * gallop + rock,
+    headX: -0.05 - 0.15 * gallop, hairX: 0.1 + 0.6 * gallop + rock };
+}
+
 /** Sitting on the broad back of the T-Rex, a leg on each side, the hands on its neck. */
 function ridePose(time) {
+  if (girl.mount?.kind.way === 'horse') {
+    return rideHorsePose();
+  }
   const rock = 0.05 * Math.sin(time * 3);
   return { ...STILL, hipL: -1.3, hipR: -1.3, spreadL: 1.3, spreadR: 1.3, kneeL: 1.35,
     kneeR: 1.35, footL: -0.1, footR: -0.1, armL: -0.95 + rock, armR: -0.95 + rock, wideL: 0.02,
@@ -427,6 +442,7 @@ function updateWeights(seconds) {
   girl.air = lerp(girl.air, isInAir ? 1 : 0, Math.min(1, seconds * 14));
   girl.swim = lerp(girl.swim, player.isSwimming ? 1 : 0, Math.min(1, seconds * 5));
   girl.ride = lerp(girl.ride, player.riding === null ? 0 : 1, Math.min(1, seconds * 8));
+  girl.mount = player.riding ?? girl.mount;
   girl.row = lerp(girl.row, player.boat === null ? 0 : 1, Math.min(1, seconds * 8));
   girl.fly = lerp(girl.fly, player.plane === null ? 0 : 1, Math.min(1, seconds * 8));
   const isLying = player.sleep !== null && !player.sleep.isMoved;

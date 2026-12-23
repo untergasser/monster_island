@@ -622,8 +622,8 @@ function buildLeafTree(level) {
   } else {
     addTrunk(surface, [[0, -0.02, 0, 0.045], [0, 0.6, 0, 0.025]], level === FAR ? 4 : 3, bark);
   }
-  addCrown(surface, [0, 0.65, 0, 0.15, 0.13], crown, { twigs: [8, 22, 130][level],
-    size: [0.24, 0.165, 0.085][level], dark: '#2c6326', light: '#a3d65e', seed: 11 });
+  addCrown(surface, [0, 0.65, 0, 0.15, 0.13], crown, { twigs: [8, 18, 130][level],
+    size: [0.24, 0.18, 0.085][level], dark: '#2c6326', light: '#a3d65e', seed: 11 });
   return surface.finish();
 }
 

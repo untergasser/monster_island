@@ -5,6 +5,8 @@
  * that it flies a curve. Space lifts its nose, the shift key lowers it. Its wings carry it only
  * when it is fast enough. Nobody on the island notices it and nobody can hurt her in it. After a
  * crash she gets up where it came down and has lost nothing, and it stands on the runway again.
+ * With E (or the strike button) it fires. Its shots hit only the Flugsaurier, which then drop their
+ * guinea pig (pterosaur.js). The guinea pigs that follow her come along (guinea.js).
  */
 'use strict';
 
@@ -24,9 +26,14 @@ const PLANE_DIVE = 0.5;           // and so far down
 const PLANE_BANK = 0.9;           // radians: so far it leans into a curve
 const PLANE_TURN = 13;            // how fast it then turns
 const PLANE_CEILING = 650;        // meters: higher it does not climb
-const PLANE_REACH = 2000;         // meters from the middle of the island: there it turns back
+const PLANE_REACH = 2050;         // meters from the middle of the island: there it turns back
 const SOFT_LANDING = 10;          // meters per second: whoever comes down faster crashes
 const GRASS_SEEN = 45;            // meters above the ground: from higher up nobody sees the grass
+const FIRE_PAUSE = 0.15;          // seconds between two shots
+const FIRE_RANGE = 280;           // meters: so far its shots fly
+const FIRE_HELP = 0.3;            // radians: a Flugsaurier so near to its way is aimed at
+const FIRE_HIT = 3.5;             // meters: a shot that comes so near to a Flugsaurier hits it
+const FIRE_HINT = 25;             // meters above the ground: here she is told how to fire
 
 
 // ----- The airplane -----
@@ -275,7 +282,7 @@ function buildPlane(variant, isNear) {
 RETURNS.plane = (creature) => {
   Object.assign(creature, { x: RUNWAY.x - RUNWAY.halfWidth + 9, y: RUNWAY.level, z: RUNWAY.z,
     heading: Math.PI / 2, speed: 0, gas: 0, nose: 0, tilt: 0, isRolling: true,
-    usedAt: -Infinity, hasHint: false, turned: creature.turned ?? 0,
+    usedAt: -Infinity, hasHint: false, nextShot: 0, turned: creature.turned ?? 0,
     steering: { elevator: 0, ailerons: 0 } });
 };
 
@@ -307,16 +314,6 @@ function sitInPlane(plane) {
     isOnGround: true, isSwimming: false, cave: null });
 }
 
-/** What to press, in a few words: for keys, for a touch screen or for a game controller. */
-function tellHowToFly(forKeys, forTouch, forGamepad) {
-  if (gamepad.isInUse) {
-    showPlaceName(forGamepad);
-    return;
-  }
-  const isTouch = document.body.classList.contains('touch');
-  showPlaceName(isTouch ? forTouch : forKeys);
-}
-
 /** She gets into the airplane if it is near. Returns false if not. */
 function boardPlane() {
   const plane = creatures.find((creature) => creature.kind.way === 'plane'
@@ -324,10 +321,11 @@ function boardPlane() {
   if (plane === undefined) {
     return false;
   }
+  boardPets();                                      // see guinea.js
   player.plane = plane;
-  plane.hasHint = false;
+  Object.assign(plane, { hasHint: false, hasFireHint: false });
   sitInPlane(plane);
-  tellHowToFly('W: Gas geben', 'Links nach oben wischen: Gas geben',
+  tellWhatToPress('W: Gas geben', 'Links nach oben wischen: Gas geben',
     'Nach oben drücken: Gas geben');
   return true;
 }
@@ -339,6 +337,7 @@ function leavePlane() {
   const x = plane.x + Math.cos(plane.heading) * 1.9 - Math.sin(plane.heading) * 0.9;
   const z = plane.z - Math.sin(plane.heading) * 1.9 - Math.cos(plane.heading) * 0.9;
   Object.assign(player, { x, z, y: groundHeight(x, z), speed: 0 });
+  unboardPets();
 }
 
 /** It came down too hard, or against a tree, a rock or the water. That does no harm: she stands or
@@ -351,6 +350,7 @@ function crashPlane(plane, x, z) {
   Object.assign(player, { x, z, y: Math.max(plane.y, groundHeight(x, z)), speed: 0, fallSpeed: 0,
     isOnGround: false, dizzy: isInWater ? 0 : 1.5, bumped: 0 });
   pushOutOfObstacles(player, BODY_RADIUS);
+  unboardPets();
   RETURNS.plane(plane);
   showPlaceName('Das Flugzeug steht wieder auf der Startbahn');
 }
@@ -382,8 +382,18 @@ function flyPlane(seconds, command) {
   } else {
     glidePlane(plane, seconds, command, lifts);
   }
-  if (player.plane !== null) {                                // it did not crash
-    sitInPlane(plane);
+  if (player.plane === null) {
+    return;                                                   // it crashed
+  }
+  sitInPlane(plane);
+  if (command.isFiring && game.time >= plane.nextShot) {
+    plane.nextShot = game.time + FIRE_PAUSE;
+    fireFromPlane(plane);
+  }
+  if (!plane.hasFireHint && flightHeight() > FIRE_HINT) {
+    plane.hasFireHint = true;
+    tellWhatToPress('E festhalten: auf Flugsaurier feuern', 'Grauen Stern festhalten: feuern',
+      `${gamepad.strikeButton} festhalten: feuern`);
   }
 }
 
@@ -428,7 +438,7 @@ function rollPlane(plane, seconds, command) {
   const isFast = plane.speed > LIFT_SPEED;
   if (isFast && !plane.hasHint) {
     plane.hasHint = true;
-    tellHowToFly('Leertaste festhalten: abheben', 'Roten Pfeil festhalten: abheben',
+    tellWhatToPress('Leertaste festhalten: abheben', 'Roten Pfeil festhalten: abheben',
       `${gamepad.jumpButton} festhalten: abheben`);
   }
   if (isFast && (command.isRising || ground < plane.y - 0.3)) {
@@ -444,10 +454,10 @@ function rollPlane(plane, seconds, command) {
 
 /** Far outside over the sea it turns back to the island: how it must lean for that, or null. */
 function leanToIsland(plane) {
-  if (Math.hypot(plane.x, plane.z) < PLANE_REACH) {
+  if (fromIslandMiddle(plane.x, plane.z) < PLANE_REACH) {
     return null;
   }
-  let turn = Math.atan2(-plane.x, -plane.z) - plane.heading;
+  let turn = Math.atan2(ISLAND_MIDDLE.x - plane.x, ISLAND_MIDDLE.z - plane.z) - plane.heading;
   turn = Math.atan2(Math.sin(turn), Math.cos(turn));
   return clamp(-turn, -1, 1) * PLANE_BANK;
 }
@@ -497,4 +507,72 @@ function touchDown(plane, falls, before) {
   plane.hasHint = true;
   plane.y = groundHeight(plane.x, plane.z);
   addSparks('claw', plane.x, plane.y + 0.1, plane.z, 6, 1);
+}
+
+
+// ----- Firing at the Flugsaurier -----
+
+const fireWay = new THREE.Vector3();
+const toHunter = new THREE.Vector3();
+
+/** Turns fireWay from the way of the nose toward the Flugsaurier nearest to this way, if there is
+    one, and a little ahead of it, because it flies on until the shot is there. */
+function helpToAim(plane) {
+  let best = null;
+  let bestAngle = FIRE_HELP;
+  for (const creature of creatures) {
+    if (creature.kind.way !== 'pterosaur' || creature.fallen !== null || creature.isHidden) {
+      continue;
+    }
+    toHunter.set(creature.x - plane.x, creature.y - plane.y - 1.3, creature.z - plane.z);
+    const distance = toHunter.length();
+    if (distance < FIRE_RANGE && toHunter.angleTo(fireWay) < bestAngle) {
+      const flight = distance / (SHOT_KINDS.plane.speed + plane.speed);
+      const [speedX, speedY, speedZ] = creature.velocity ?? [0, 0, 0];
+      bestAngle = toHunter.angleTo(fireWay);
+      best = [toHunter.x + speedX * flight, toHunter.y + speedY * flight,
+        toHunter.z + speedZ * flight];
+    }
+  }
+  if (best !== null) {
+    fireWay.set(...best).normalize();
+  }
+}
+
+/** From both wings in turn a glowing shot flies straight ahead. */
+function fireFromPlane(plane) {
+  const { shotList } = shots.userData;
+  if (shotList.length >= MAX_SHOTS) {
+    return;
+  }
+  fireWay.set(Math.sin(plane.heading) * Math.cos(plane.nose), Math.sin(plane.nose),
+    Math.cos(plane.heading) * Math.cos(plane.nose));
+  helpToAim(plane);
+  plane.firesLeft = !plane.firesLeft;
+  planeSpot.set(plane.firesLeft ? 1.6 : -1.6, 1.3, 1.6).applyEuler(planeTurn);
+  const speed = SHOT_KINDS.plane.speed + plane.speed;
+  shotList.push({ type: 'plane', x: plane.x + planeSpot.x, y: plane.y + planeSpot.y,
+    z: plane.z + planeSpot.z, speedX: fireWay.x * speed, speedY: fireWay.y * speed,
+    speedZ: fireWay.z * speed, age: 0, thrower: plane, volley: {} });
+}
+
+/** Does a shot of the airplane end now, on its way from fromX, fromY, fromZ? It hits only
+    Flugsaurier, all others do not even notice it. */
+function planeShotEnds(shot, time, fromX, fromY, fromZ) {
+  for (const creature of creatures) {
+    const isHunter = creature.kind.way === 'pterosaur' && creature.fallen === null
+      && creature.isHidden !== true;
+    if (isHunter && nearestOnWay(shot, fromX, fromY, fromZ, creature.x, creature.y, creature.z)
+        < FIRE_HIT) {
+      addSparks('plane', creature.x, creature.y, creature.z, 24, 6);
+      driveOff(creature, time);                               // see pterosaur.js
+      return true;
+    }
+  }
+  const surface = Math.max(groundHeight(shot.x, shot.z), waterLevel(shot.x, shot.z));
+  if (shot.y < surface) {
+    addSparks('plane', shot.x, surface + 0.1, shot.z, 4, 2);
+    return true;
+  }
+  return shot.age * SHOT_KINDS.plane.speed > FIRE_RANGE;
 }

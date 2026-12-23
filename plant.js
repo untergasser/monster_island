@@ -3,8 +3,7 @@
  * jungle. Who comes near is snapped up: the plant holds the player in its jaws. With a sword
  * she can free herself (space or the jump button); without one, after ten seconds she loses a
  * heart and is spat out. A guinea pig that follows her is snapped up first, and it is lost
- * after ten seconds (guinea.js). Swords float at some places of the island and are picked up by
- * walking into them. The bodies of the plants are built in monsters.js.
+ * after ten seconds (guinea.js). The bodies of the plants are built in monsters.js.
  */
 'use strict';
 
@@ -12,7 +11,7 @@ const PLANT_SIZE = 3;             // times as large as built in monsters.js, see
 const PLANT_REACH = 3.5;          // meters: so near it snaps
 const HELD_TIME = 10;             // seconds in the jaws, then it costs a heart
 const PLANT_PAUSE = 8;            // seconds after letting go, before it snaps again
-const SWORD_BACK = 180;           // seconds until a picked up sword floats there again
+const PLANT_TURN = [1.5, 3.5];    // radians per second: it turns toward who is far, who is in reach
 
 const plantRandom = createRandom(5353);
 
@@ -65,14 +64,9 @@ function holdPet(plant, time) {
 }
 
 /** For every update of a plant: it turns toward her and snaps when she comes near, or first a
-    guinea pig that follows her. */
+    guinea pig that follows her. It must look at whom it snaps up. */
 function movePlant(creature, seconds, time) {
-  const dx = player.x - creature.x;
-  const dz = player.z - creature.z;
-  const distance = Math.hypot(dx, dz);
-  if (distance < 20 && player.caught !== creature) {
-    turnToward(creature, Math.atan2(dx, dz), seconds * 1.5);
-  }
+  const distance = Math.hypot(player.x - creature.x, player.z - creature.z);
   creature.heldPet = creature.heldPet ?? null;
   if (creature.heldPet !== null) {
     holdPet(creature, time);
@@ -81,12 +75,19 @@ function movePlant(creature, seconds, time) {
   const canSnap = isPlayerThere() && time >= creature.plantPause && !creature.holding;
   const pet = canSnap ? nearestPet(PLANT_REACH, creature.x, creature.z) : null;
   if (pet !== null && Math.abs(pet.y - creature.y) < 2) {
-    Object.assign(pet, { heldBy: creature, heldAt: time });
-    creature.heldPet = pet;
+    if (turnToTarget(creature, pet, seconds, PLANT_TURN[1])) {
+      Object.assign(pet, { heldBy: creature, heldAt: time });
+      creature.heldPet = pet;
+    }
     return;
   }
+  if (distance > 20 || creature.holding) {
+    return;
+  }
+  const isInReach = distance < PLANT_REACH && Math.abs(player.y - creature.y) < 2;
+  const isFacing = turnToTarget(creature, player, seconds, PLANT_TURN[isInReach ? 1 : 0]);
   const isFree = player.caught === null && player.flung === null && player.riding === null;
-  if (isFree && canSnap && distance < PLANT_REACH && Math.abs(player.y - creature.y) < 2) {
+  if (isFree && canSnap && isInReach && isFacing) {
     player.caught = creature;
     player.caughtAt = time;
   }
@@ -123,30 +124,4 @@ function holdInPlant(command, time) {
   const outX = Math.sin(plant.heading) * 7;
   const outZ = Math.cos(plant.heading) * 7;
   flingPlayer(outX, outZ, false);
-}
-
-/** She picks up a floating sword when she walks into it. It floats there again after a
-    while. */
-function pickUpSword(creature, time) {
-  if (creature.isHidden && time >= creature.swordBack) {
-    creature.isHidden = false;
-  }
-  const isNear = Math.hypot(creature.x - player.x, creature.z - player.z) < 1.3
-    && Math.abs(creature.y - player.y - 1) < 1.5;
-  if (!creature.isHidden && isNear && !player.hasSword && player.plane === null) {
-    player.hasSword = true;
-    creature.isHidden = true;
-    creature.swordBack = time + SWORD_BACK;
-  }
-}
-
-/** For every picture: the swords on the island, and the one in its pen on the field. */
-function pickUpSwords(time) {
-  for (const list of [creatures, showcase.creatures]) {
-    for (const creature of list) {
-      if (creature.kind.way === 'item') {
-        pickUpSword(creature, time);
-      }
-    }
-  }
 }

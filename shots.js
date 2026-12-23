@@ -22,8 +22,14 @@ const SHOT_KINDS = {
     sparkTo: [0.35, 0.12, 0.08] },
   claw: { size: 0.07, speed: 15, color: [1, 0.95, 0.45], sparkFrom: [1, 0.95, 0.5],
     sparkTo: [0.9, 0.7, 0.1] },
+  plane: { size: 0.3, speed: 110, color: [1, 0.85, 0.35], sparkFrom: [1, 0.95, 0.6],
+    sparkTo: [1, 0.45, 0.1] },
   water: { size: 0.1, speed: 1, color: [0.8, 0.95, 1], sparkFrom: [0.95, 1, 1],
     sparkTo: [0.35, 0.7, 0.85] },
+  ink: { size: 0.1, speed: 1, color: [0.1, 0.05, 0.2], sparkFrom: [0.16, 0.08, 0.3],
+    sparkTo: [0.03, 0.02, 0.06] },
+  earth: { size: 0.1, speed: 1, color: [0.5, 0.35, 0.2], sparkFrom: [0.62, 0.45, 0.28],
+    sparkTo: [0.3, 0.2, 0.12] },
 };
 
 /** Animals and things: no monster attacks them, but the guinea pigs that follow the player. */
@@ -51,13 +57,14 @@ function isEnemy(attacker, other) {
   const isAnimal = NOT_MONSTERS.includes(other.kind.name) && other.pet !== true;
   const areFriends = isOnHerSide(attacker) && isOnHerSide(other);
   return other !== attacker && other.kind !== attacker.kind && !isAnimal && !areFriends
-    && other.isHidden !== true && other.fallen === null && other.figure.visible
+    && other.isHidden !== true && other.fallen === null && other.figure.visible && !other.isAboard
     && (!attacker.kind.huntsOnGround || isInReach(other));
 }
 
-/** The guinea pigs that follow the player and are not gone (guinea.js). */
+/** The guinea pigs that follow the player and are not gone, nor in the airplane (guinea.js). */
 function followingPets() {
-  return creatures.filter((creature) => creature.pet === true && creature.isHidden !== true);
+  return creatures.filter((creature) => creature.pet === true && creature.isHidden !== true
+    && !creature.isAboard);
 }
 
 /** The nearest guinea pig that follows the player, within range of a place along the ground.
@@ -223,14 +230,14 @@ function arcSpeeds(from, to, speed) {
 
 /** A shot flies in an arc from one place to another. thrower: who threw it, it is never hit by
     it. volley: shots that belong together, of which only one can hit the player, for example
-    the drops of one spray of acid. isHarmless: only to be looked at (on the field). */
-function throwShot(type, from, to, thrower, volley, isHarmless) {
+    the drops of one spray of acid. */
+function throwShot(type, from, to, thrower, volley) {
   const list = shots.userData.shotList;
   if (list.length >= MAX_SHOTS) {
     list.shift();
   }
   list.push({ type, x: from.x, y: from.y, z: from.z, ...arcSpeeds(from, to, SHOT_KINDS[type].speed),
-    age: 0, thrower, volley, isHarmless });
+    age: 0, thrower, volley });
 }
 
 /** Sparks or drops fly from a place in all directions: behind a shot, and when it bursts. */
@@ -274,25 +281,26 @@ function stickInGround(shot, ground, time) {
 /** Does a shot hit the player, a monster, the ground or the water on its way since the last
     picture? Then it bursts. */
 function burstsNow(shot, time, fromX, fromY, fromZ) {
+  if (shot.type === 'plane') {
+    return planeShotEnds(shot, time, fromX, fromY, fromZ);              // see plane.js
+  }
   let isHit = false;
-  if (!shot.isHarmless) {
-    const bodyY = player.y + (player.isSwimming ? 1.1 : 0.9);
-    const toPlayer = nearestOnWay(shot, fromX, fromY, fromZ, player.x, bodyY, player.z);
-    const isReached = toPlayer < 0.75 + SHOT_KINDS[shot.type].size * 0.5;
-    if (isPlayerThere() && player.cave === null && isReached) {
-      hitOnce(shot, player, time);
-      isHit = true;
+  const bodyY = player.y + (player.isSwimming ? 1.1 : 0.9);
+  const toPlayer = nearestOnWay(shot, fromX, fromY, fromZ, player.x, bodyY, player.z);
+  const isReached = toPlayer < 0.75 + SHOT_KINDS[shot.type].size * 0.5;
+  if (isPlayerThere() && player.cave === null && isReached) {
+    hitOnce(shot, player, time);
+    isHit = true;
+  }
+  for (const creature of creatures) {
+    if (isHit || !isEnemy(shot.thrower, creature)) {
+      continue;
     }
-    for (const creature of creatures) {
-      if (isHit || !isEnemy(shot.thrower, creature)) {
-        continue;
-      }
-      const reach = (creature.kind.body ?? 0.5) + 0.6;
-      const middle = middleOf(creature);
-      if (nearestOnWay(shot, fromX, fromY, fromZ, middle.x, middle.y, middle.z) < reach) {
-        hitOnce(shot, creature, time);
-        isHit = true;
-      }
+    const reach = (creature.kind.body ?? 0.5) + 0.6;
+    const middle = middleOf(creature);
+    if (nearestOnWay(shot, fromX, fromY, fromZ, middle.x, middle.y, middle.z) < reach) {
+      hitOnce(shot, creature, time);
+      isHit = true;
     }
   }
   const ground = groundHeight(shot.x, shot.z);
@@ -319,11 +327,12 @@ function moveShots(seconds, time) {
   for (const shot of data.shotList) {
     const { x, y, z } = shot;
     shot.age += seconds;
-    shot.speedY -= SHOT_GRAVITY * seconds;
+    shot.speedY -= shot.type === 'plane' ? 0 : SHOT_GRAVITY * seconds;
     shot.x += shot.speedX * seconds;
     shot.y += shot.speedY * seconds;
     shot.z += shot.speedZ * seconds;
-    if (shot.type !== 'acid' && shot.type !== 'claw' && shotRandom() < seconds * 30) {
+    const hasTail = shot.type === 'fire' || shot.type === 'lava';
+    if (hasTail && shotRandom() < seconds * 30) {
       addSparks(shot.type, shot.x, shot.y, shot.z, 1, 0.4);      // a tail of sparks
     }
     if (!burstsNow(shot, time, x, y, z)) {

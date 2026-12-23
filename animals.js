@@ -283,7 +283,7 @@ function buildSwordCase(variant, isNear) {
     frame.limb(0.018, [-0.45, 2.12, z], [0.45, 2.12, z], gold);
   }
   const sword = figure.bone('sword', [0, 0, 0]);
-  moves(sword, 'wave', 'y', Math.PI, 0, 0.6);
+  moves(sword, 'wave', 'y', Math.PI, 0, 0.6, { isCased: true });
   const shapes = figure.shapes(sword, 'metal');
   addSwordShapes(shapes);
   for (const shape of shapes.list) {
@@ -291,6 +291,7 @@ function buildSwordCase(variant, isNear) {
   }
   const group = figure.finish(0);
   const glass = new THREE.Mesh(new THREE.BoxGeometry(0.88, 1.34, 0.58), GLASS_MATERIAL);
+  glass.name = 'glass';
   glass.position.set(0, 1.43, 0);
   glass.renderOrder = 2;
   group.add(glass);

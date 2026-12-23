@@ -131,14 +131,14 @@ const BOAT_SHORES = [
   { x: 30, z: 900, angle: Math.PI / 2, isSea: true },
   ...[0.9, 2.6, 5.2].map((angle) => ({ x: LAKES[1].x, z: LAKES[1].z, angle })),
   ...[0.6, 3.4].map((angle) => ({ x: LAKES[0].x, z: LAKES[0].z, angle })),
-  ...[0.11, 0.51, 0.9, 1.96, 2.71, -3.12, -2.29].map((angle) => ({ x: 0, z: 0, angle,
+  ...[0.11, 0.51, 0.9, 1.96, 2.71, -3.12, -2.29, -1.7, -1.1].map((angle) => ({ x: 0, z: 0, angle,
     isSea: true })),
 ];
 
 /** The shallow water at a shore, in a direction from the middle x, z: { x, z, heading }, or null
     if the land behind it is too steep to walk there. heading: to the open water. */
 function shallowPlace({ x, z, isSea }, angle) {
-  const [from, to, step] = isSea ? [1700, 300, -0.5] : [20, 300, 0.5];
+  const [from, to, step] = isSea ? [2100, 300, -0.5] : [20, 300, 0.5];
   const at = (out) => [x + Math.cos(angle) * out, z + Math.sin(angle) * out];
   for (let out = from; out !== to; out += step) {
     if (waterDepth(...at(out)) < 0.9) {
@@ -304,11 +304,7 @@ function rowBoat(seconds, command, cameraAngle) {
     boat.speed *= 0.8;
   }
   pushOutOfObstacles(boat, 0.9);
-  const distance = Math.hypot(boat.x, boat.z);
-  if (distance > SEA_LIMIT) {
-    boat.x *= SEA_LIMIT / distance;
-    boat.z *= SEA_LIMIT / distance;
-  }
+  keepNearIsland(boat);                                 // see player.js
   boat.stride += boat.speed * seconds;
   sitInBoat(boat);
 }

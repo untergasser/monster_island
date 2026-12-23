@@ -5,8 +5,8 @@
  * right one strikes with the sword (E) and the upper one throws meat (F). On small controllers they
  * are called B, Y, A and X. The shoulder buttons and the right stick turn the view. Start is the
  * pause, Select shows the map. In the airplane the cross or the stick gives gas and leans it, the
- * lower button climbs and the left one sinks. controls.js puts all this together with the keys, the
- * mouse and the fingers.
+ * lower button climbs, the left one sinks and the right one fires. controls.js puts all this
+ * together with the keys, the mouse and the fingers.
  */
 'use strict';
 
@@ -31,10 +31,11 @@ const PAD_BUTTONS = {
 /** What is pressed on the controllers in this picture. held: all names of PAD_BUTTONS whose button
     is down, fresh: those that were not down in the last picture. forward and right, turn and tilt:
     from -1 to 1. wayKeys: see readCommand() in controls.js. isInUse: the last thing that was
-    pressed was on a controller, not a key or the screen. jumpButton: its name in hints. */
+    pressed was on a controller, not a key or the screen. jumpButton, strikeButton: their names in
+    hints. */
 const gamepad = {
   held: new Set(), fresh: new Set(), forward: 0, right: 0, turn: 0, tilt: 0, wayKeys: '',
-  pushes: 0, isInUse: false, jumpButton: '',
+  pushes: 0, isInUse: false, jumpButton: '', strikeButton: '',
 };
 
 /** Where a stick is pushed: [to the right, down]. Near its middle it is at rest. */
@@ -136,6 +137,7 @@ function explainGamepad(controller) {
   document.body.classList.toggle('has-gamepad', !isSmall);
   document.body.classList.toggle('has-small-gamepad', isSmall);
   gamepad.jumpButton = isSmall ? 'B' : 'Unteren Knopf';
+  gamepad.strikeButton = isSmall ? 'A' : 'Rechten Knopf';
 }
 
 /** The browser has found a controller, or its plug was pulled out: then the game waits. */
@@ -153,7 +155,7 @@ function listenToGamepads() {
       pauseGame(false);
     }
   });
-  // From now on hints are for keys or fingers again, see tellHowToFly() in plane.js
+  // From now on hints are for keys or fingers again, see tellWhatToPress() in game.js
   for (const type of ['keydown', 'pointerdown']) {
     window.addEventListener(type, () => { gamepad.isInUse = false; });
   }

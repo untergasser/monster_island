@@ -13,8 +13,8 @@ const JUMP_SPEED = 6.5;
 const GRAVITY = 18;
 const SWIM_DEPTH = 1.05;      // in deeper water she swims, her head above the surface
 const STEEPEST = 1.25;        // she cannot walk up slopes that rise more than this per meter
-const SEA_LIMIT = 1900;       // farther from the middle of the island the sea pushes her back
-const BODY_RADIUS = 0.35;     // she keeps so far away from trees and stones
+const SEA_LIMIT = 2050;       // farther from the middle of the island the sea pushes her back
+const BODY_RADIUS = 0.35;     // she keeps so far away from trees, stones and creatures
 /** How many hits of a kind cost one heart, and how many seconds a hit is remembered:
     fireballs, acid, lightning of the Blitzmenschen (never forgotten), lightning and lava of the
     Bossdrache. */
@@ -33,8 +33,8 @@ const RIVER_PULL = 1.3;       // meters per second: the river carries her when s
 
 const player = {
   figure: null,
-  x: START.x, y: 0, z: START.z,         // she starts at the south end of the field
-  heading: START.heading,               // she looks to the north, along the field
+  x: START.x, y: 0, z: START.z,         // she starts at the south end of the meadow
+  heading: START.heading,               // she looks to the north, toward the mountains
   fallSpeed: 0,
   isOnGround: true,
   isSwimming: false,
@@ -49,9 +49,11 @@ const player = {
   hasSword: false,
   meat: 0,                              // legs of meat she carries, for the T-Rex (trex.js)
   dandelions: 0,                        // for the guinea pigs (guinea.js)
-  riding: null,                         // the T-Rex she rides on, or null
+  riding: null,                         // the horse or the T-Rex she rides on, or null
+  knowsHorses: false,                   // she was told how to get onto a horse, see ride.js
   flung: null,                          // flying after a whip: { speedX, speedZ }, see dino.js
   dizzy: 0,                             // seconds in which she cannot walk after a crash
+  inkedUntil: 0,                        // so long she sees nothing but ink, see tinti.js
   strikeAt: null,                       // when the stroke with her sword began, see fight.js
   hasStruck: false,                     // has the blade already hit in this stroke?
   sleep: null,                          // all hearts gone: until she wakes up, see fight.js
@@ -110,6 +112,44 @@ function stepAlong(stepX, stepZ) {
   }
 }
 
+/** Would something solid push her away from this place? */
+function isPushedAway(x, y, z) {
+  const spot = { x, y, z };
+  pushOutOfCreatures(spot, BODY_RADIUS);                         // see creatures.js
+  pushOutOfObstacles(spot, BODY_RADIUS);                         // see obstacles.js
+  return Math.hypot(spot.x - x, spot.z - z) > 0.05;
+}
+
+/** Has she just got into something solid, although she was free before? before: { x, z }. If she
+    was in it before, it has moved into her, and she may go out of its way. */
+function hasGotInto(before) {
+  const { x, y, z } = player;
+  if (isInStone(x, y, z)) {
+    return !isInStone(before.x, y, before.z);
+  }
+  return isPushedAway(x, y, z) && !isPushedAway(before.x, y, before.z);
+}
+
+/** One step on foot or swimming. Nothing solid lets her through: trees, stones, creatures and the
+    walls of caves push her back. Between two of them she stays where she was. */
+function walkStep(stepX, stepZ) {
+  // In short pieces, so that she does not jump over anything when the pictures come slowly
+  const pieces = Math.max(1, Math.ceil(Math.hypot(stepX, stepZ) / 0.2));
+  for (let k = 0; k < pieces; k += 1) {
+    const before = { x: player.x, z: player.z };
+    stepAlong(stepX / pieces, stepZ / pieces);
+    pushOutOfCreatures(player, BODY_RADIUS);
+    const hit = pushOutOfObstacles(player, BODY_RADIUS);
+    if (hit.isHit) {
+      bounceOff(hit);
+    }
+    keepInsideCave();
+    if (hasGotInto(before)) {
+      Object.assign(player, before);
+    }
+  }
+}
+
 /** The direction in which she wants to walk, or null. The keys and the stick count from the view
     at the moment they were pressed: looking around later does not change her way. */
 function wantedHeading(command, cameraAngle) {
@@ -156,7 +196,7 @@ function bounceOff(hit) {
     costsHeart: false for the harmless Puschel. */
 function flingPlayer(speedX, speedZ, costsHeart = true) {
   if (player.riding !== null) {
-    mountOrDismount();                  // first down from the T-Rex
+    mountOrDismount();                  // first down from what she rides
   }
   player.flung = { speedX, speedZ, costsHeart };
   player.fallSpeed = 6;
@@ -175,7 +215,8 @@ function flyAfterWhip(seconds) {
   const wanted = Math.hypot(flung.speedX, flung.speedZ) * seconds;
   const moved = Math.hypot(player.x - fromX, player.z - fromZ);
   let isCrash = moved < wanted * 0.5;
-  if (player.cave === null && pushOutOfObstacles(player, BODY_RADIUS).isHit) {
+  pushOutOfCreatures(player, BODY_RADIUS);
+  if (pushOutOfObstacles(player, BODY_RADIUS).isHit) {
     isCrash = true;
   }
   player.fallSpeed -= GRAVITY * seconds;
@@ -227,14 +268,14 @@ function movePlayer(seconds, command, cameraAngle) {
     rowBoat(seconds, command, cameraAngle);       // see boats.js
     return;
   }
-  // Jumping near a tame T-Rex gets her onto it, jumping again down from it. Near a boat or the
-  // airplane she gets into it
+  // Jumping near a horse or a tame T-Rex gets her onto it, jumping again down from it. Near a boat
+  // or the airplane she gets into it
   if (command.wantsBoard && player.isOnGround
       && (mountOrDismount() || boardBoat() || boardPlane())) {
     return;
   }
   if (player.riding !== null) {
-    rideTrex(seconds, command, cameraAngle, game.time);
+    rideOn(seconds, command, cameraAngle, game.time);           // see ride.js
     return;
   }
   player.dizzy = Math.max(0, player.dizzy - seconds);
@@ -266,23 +307,15 @@ function movePlayer(seconds, command, cameraAngle) {
       stepZ += river.flowZ * RIVER_PULL * seconds;
     }
   }
-  stepAlong(stepX, stepZ);
-  pushOutOfCreatures(player, BODY_RADIUS);                       // see creatures.js
-  pushOutOfCreatures(player, BODY_RADIUS, showcase.creatures);
-  if (player.cave === null) {
-    const hit = pushOutOfObstacles(player, BODY_RADIUS);
-    if (hit.isHit) {
-      bounceOff(hit);
-    }
-  }
-  keepInsideCave();
-  keepNearIsland();
+  walkStep(stepX, stepZ);
+  keepNearIsland(player);
 
-  // Up and down: falling, jumping, swimming
+  // Up and down: falling, jumping, swimming, standing on the ground or on a stone
   const ground = floorAt(player.x, player.y + 0.5, player.z);
   player.cave = ground.cave;
+  const floor = Math.max(ground.height, stoneBelow(player.x, player.y, player.z));
   const water = waterLevel(player.x, player.z);
-  player.isSwimming = ground.height < water - SWIM_DEPTH && player.cave === null;
+  player.isSwimming = floor < water - SWIM_DEPTH && player.cave === null;
   if (player.isSwimming) {
     player.y = lerp(player.y, water - SWIM_DEPTH, Math.min(1, seconds * 4));
     player.fallSpeed = 0;
@@ -293,17 +326,23 @@ function movePlayer(seconds, command, cameraAngle) {
       player.isOnGround = false;
     }
     player.fallSpeed -= GRAVITY * seconds;
-    player.y += player.fallSpeed * seconds;
-    if (player.y <= ground.height) {
-      player.y = ground.height;
+    const rise = player.fallSpeed * seconds;
+    if (rise > 0 && isInStone(player.x, player.y + rise, player.z)
+        && !isInStone(player.x, player.y, player.z)) {
+      player.fallSpeed = 0;             // her head bumps against an overhanging rock
+    } else {
+      player.y += rise;
+    }
+    if (player.y <= floor) {
+      player.y = floor;
       player.fallSpeed = 0;
       player.isOnGround = true;
-    } else if (player.y > ground.height + 0.3 && player.fallSpeed < 0) {
+    } else if (player.y > floor + 0.3 && player.fallSpeed < 0) {
       player.isOnGround = false;
     }
     // Downhill she follows the ground instead of flying off
-    if (player.isOnGround === false && player.fallSpeed <= 0 && player.y - ground.height < 0.35) {
-      player.y = ground.height;
+    if (player.isOnGround === false && player.fallSpeed <= 0 && player.y - floor < 0.35) {
+      player.y = floor;
       player.isOnGround = true;
     }
   }
@@ -333,26 +372,27 @@ function hitPlayer(time, type) {
   }
 }
 
-/** In a cave she cannot leave the tunnel through its walls. */
+/** In a cave she cannot walk into its walls, neither with her feet nor with her head. */
 function keepInsideCave() {
   const inCave = player.cave === null ? null : findInCave(player.x, player.z);
-  if (inCave === null || player.cave === null) {
+  if (inCave === null) {
     return;
   }
-  const room = inCave.width - 0.45;
-  if (inCave.side > room) {
-    const share = room / inCave.side;
-    player.x = inCave.centerX + (player.x - inCave.centerX) * share;
-    player.z = inCave.centerZ + (player.z - inCave.centerZ) * share;
+  const most = 1 - (BODY_RADIUS + 0.07) / inCave.width;
+  const share = Math.max(wallShare(inCave, player.x, player.z, 0.4),
+    wallShare(inCave, player.x, player.z, 1.5));                         // see world.js
+  if (share > most) {
+    player.x = lerp(inCave.centerX, player.x, most / share);
+    player.z = lerp(inCave.centerZ, player.z, most / share);
   }
 }
 
-/** Far out in the sea, the water pushes her back. */
-function keepNearIsland() {
-  const distance = Math.hypot(player.x, player.z);
+/** Far out in the sea, the water pushes her or her boat back. */
+function keepNearIsland(body) {
+  const distance = fromIslandMiddle(body.x, body.z);
   if (distance > SEA_LIMIT) {
-    player.x *= SEA_LIMIT / distance;
-    player.z *= SEA_LIMIT / distance;
+    body.x = lerp(ISLAND_MIDDLE.x, body.x, SEA_LIMIT / distance);
+    body.z = lerp(ISLAND_MIDDLE.z, body.z, SEA_LIMIT / distance);
   }
 }
 
@@ -413,8 +453,10 @@ function moveCamera(camera, seconds, command) {
   let wanted = player.cave === null ? view.wanted : Math.min(view.wanted, 4);
   if (player.plane !== null) {
     wanted = Math.max(wanted, 14);
-  } else if (player.riding !== null || player.boat !== null) {
-    wanted = Math.max(wanted, player.boat === null ? 11 : 8.5);        // the T-Rex is big
+  } else if (player.riding !== null) {
+    wanted = Math.max(wanted, MOUNTS[player.riding.kind.way].camera);
+  } else if (player.boat !== null) {
+    wanted = Math.max(wanted, 8.5);
   }
 
   // A slope behind her: first the camera goes higher, outside of the caves and only if one does
@@ -442,19 +484,31 @@ function moveCamera(camera, seconds, command) {
   view.place.copy(target).addScaledVector(toCamera, view.distance);
   camera.position.copy(view.place);
   camera.lookAt(target);
+  setNearest(camera);
   // Very close behind her head, she would fill the picture: then one sees through her eyes
   player.figure.visible = view.distance > 1.3;
 }
 
-/** Is this place inside the rock? Outside the caves: below the ground. In a cave: outside the
-    tunnel. */
-function isBlocked(x, y, z) {
-  if (player.cave === null) {
-    return y < groundHeight(x, z) + 0.6 && floorAt(x, y, z).cave === null;
+/** Nearer than this the camera shows nothing. The graphics card can tell far things apart only if
+    this is not too small: else shores and other far edges flicker, most of all seen from the
+    airplane. But no hole may open in the ground in front of the camera or in a cave. */
+function setNearest(camera) {
+  const { x, y, z } = camera.position;
+  const free = player.cave === null ? 0.45 * (y - groundHeight(x, z)) : 0;
+  const near = clamp(Math.min(view.distance * 0.14, free), 0.1, 2);
+  if (Math.abs(camera.near - near) > 0.02) {
+    camera.near = near;
+    camera.updateProjectionMatrix();
   }
-  const inCave = findInCave(x, z);
+}
+
+/** Is this place inside the rock, or so near to it that the camera would look into it? Outside the
+    caves: below the ground. In a cave: behind its floor or its walls. */
+function isBlocked(x, y, z) {
+  const inCave = player.cave === null ? floorAt(x, y, z).cave : findInCave(x, z);
   if (inCave === null) {
     return y < groundHeight(x, z) + 0.6;
   }
-  return y > inCave.floor + inCave.roof - 0.5 || y < inCave.floor + 0.3;
+  const above = y - inCave.floor;
+  return above < 0.3 || wallShare(inCave, x, z, above) > 1 - 0.45 / inCave.width;
 }

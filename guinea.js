@@ -4,23 +4,25 @@
  * eats it and follows her, and it fights the monsters first: they rather attack it than her
  * (see findEnemy() and playerOrPet() in shots.js). A guinea pig has one life: it is lost after
  * as many hits as would cost the player a heart (HIT_RULES in player.js). It does not go into
- * caves, it waits outside. The Flugsaurier snatch guinea pigs again and again, which cannot
- * fight them. Lost guinea pigs come back later, wild, at their homes.
+ * caves, it waits outside. In the airplane those near her come along, nobody can hurt them there.
+ * The Flugsaurier carry guinea pigs away to their nests (pterosaur.js). After some minutes such a
+ * guinea pig crawls out of the ground where it was caught, and is wild.
  */
 'use strict';
 
-const DANDELION_COUNT = 40;
-const DANDELION_BACK = 90;        // seconds until a picked dandelion grows there again
+const DANDELIONS_PER_PIG = 2;     // so many grow around the home of every guinea pig ...
+const DANDELIONS_AT_START = 14;   // ... and so many on the meadow at the start
+const DANDELION_BACK = 60;        // seconds until a picked dandelion grows there again
 const MOST_DANDELIONS = 5;        // she can carry so many
-const DANDELION_SEEN = 60;        // meters: farther away they are not drawn
+const DANDELION_SEEN = 75;        // meters: farther away they are not drawn
+const MOST_DANDELIONS_SEEN = 60;
 const PET_RUN = 6;                // meters per second: so fast a guinea pig follows her
 const PET_FIGHT = 12;             // meters from her: monsters so near are fought
 const PET_BLOW = 1.5;             // seconds between two blows of a guinea pig
-const GUINEA_BACK = 120;          // seconds until a lost guinea pig is back, wild
-const SNATCH_PAUSE = [60, 120];   // seconds between two hunts of a Flugsaurier
-const SNATCH_REACH = 400;         // meters: so far it sees a guinea pig
-const CLAWS_BELOW = 0.92;         // meters: so far below it a guinea pig hangs in its claws ...
-const CLAWS_BEHIND = 0.36;        // ... and so far behind its middle
+const PET_BOARDING = 20;          // meters from her: so near guinea pigs get into the airplane too
+const GUINEA_BACK = 180;          // seconds until a guinea pig that was carried away is back
+const CRAWL_TIME = 2.5;           // seconds in which it crawls out of the ground
+const DROP_SPEED = 13;            // meters per second: a guinea pig does not fall faster
 
 const guineaRandom = createRandom(8383);
 
@@ -44,7 +46,8 @@ function dandelionShape() {
 }
 
 function buildDandelions() {
-  const copies = new THREE.InstancedMesh(dandelionShape(), FIGURE_MATERIAL, DANDELION_COUNT);
+  const copies = new THREE.InstancedMesh(dandelionShape(), FIGURE_MATERIAL,
+    MOST_DANDELIONS_SEEN);
   copies.frustumCulled = false;
   copies.count = 0;
   copies.name = 'dandelions';
@@ -54,18 +57,28 @@ function buildDandelions() {
 
 const dandelions = buildDandelions();
 
-/** Dandelions grow near the guinea pigs, on the meadows. */
-function scatterDandelions() {
-  const guineaPigs = creatures.filter((creature) => creature.kind.way === 'guinea');
-  const list = dandelions.userData.list;
-  for (let tries = 0; tries < 2000 && list.length < DANDELION_COUNT; tries += 1) {
-    const pig = guineaPigs[tries % guineaPigs.length];
+/** So many dandelions grow around x, z, at most so far away. */
+function growDandelions(count, x, z, reach) {
+  let grown = 0;
+  for (let tries = 0; tries < count * 20 && grown < count; tries += 1) {
     const angle = guineaRandom() * Math.PI * 2;
-    const distance = 3 + guineaRandom() * 12;
-    const x = pig.homeX + Math.cos(angle) * distance;
-    const z = pig.homeZ + Math.sin(angle) * distance;
-    if (onLand(x, z)) {
-      list.push({ x, z, y: groundHeight(x, z), turn: guineaRandom() * 6, backAt: 0 });
+    const distance = 3 + guineaRandom() * (reach - 3);
+    const placeX = x + Math.cos(angle) * distance;
+    const placeZ = z + Math.sin(angle) * distance;
+    if (onLand(placeX, placeZ)) {
+      dandelions.userData.list.push({ x: placeX, z: placeZ, y: groundHeight(placeX, placeZ),
+        turn: guineaRandom() * 6, backAt: 0 });
+      grown += 1;
+    }
+  }
+}
+
+/** Dandelions grow near the guinea pigs, on the meadows, and at the start. */
+function scatterDandelions() {
+  growDandelions(DANDELIONS_AT_START, START.x, START.z - 35, 45);
+  for (const creature of creatures) {
+    if (creature.kind.way === 'guinea') {
+      growDandelions(DANDELIONS_PER_PIG, creature.homeX, creature.homeZ, 13);
     }
   }
 }
@@ -84,7 +97,7 @@ function moveDandelions(time) {
   let count = 0;
   for (const flower of dandelions.userData.list) {
     const distance = Math.hypot(flower.x - player.x, flower.z - player.z);
-    if (time < flower.backAt || distance > DANDELION_SEEN) {
+    if (time < flower.backAt || distance > DANDELION_SEEN || count >= MOST_DANDELIONS_SEEN) {
       continue;
     }
     if (distance < 1.2 && player.dandelions < MOST_DANDELIONS && player.plane === null) {
@@ -93,7 +106,7 @@ function moveDandelions(time) {
     }
     placeSpot.set(flower.x, flower.y, flower.z);
     placeTurn.setFromAxisAngle(UP_AXIS, flower.turn);
-    placeSize.setScalar(1.6);
+    placeSize.setScalar(2.3);                  // its flower stands out of the grass
     dandelions.setMatrixAt(count, placeMatrix.compose(placeSpot, placeTurn, placeSize));
     count += 1;
   }
@@ -119,11 +132,109 @@ function hitPet(creature, time, type) {
   }
 }
 
-/** Carried away. It comes back later, wild, at its home. */
+/** Can a Flugsaurier catch this guinea pig now? */
+function canBeCaught(creature) {
+  return creature.isHidden !== true && creature.fallen === null && !creature.flung
+    && !creature.snatchedBy && !creature.isAboard && !(creature.crawling > 0);
+}
+
+/** A Flugsaurier has it in its claws. */
+function beCaught(creature, hunter) {
+  Object.assign(creature, { snatchedBy: hunter, wasPet: creature.pet === true, pet: false,
+    heldBy: null, caughtX: creature.x, caughtZ: creature.z });
+}
+
+/** The Flugsaurier lets it fall. It survives that, and follows the player again if it did so
+    before. */
+function dropGuineaPig(creature) {
+  Object.assign(creature, { snatchedBy: null, pet: creature.wasPet });
+  flingCreature(creature, 0, 0);
+  Object.assign(creature.flung, { speedY: 0, isDropped: true });
+}
+
+/** It lands after it was dropped by a Flugsaurier, or after a Dunkeldino has whipped it away: that
+    hurts the ones that follow her, but not in water, like her. */
+function landGuineaPig(creature, { isDropped }, time) {
+  const { x, z } = creature;
+  const isInWater = waterLevel(x, z) > groundHeight(x, z) + 0.3;
+  addSparks(isInWater ? 'water' : 'earth', x, creature.y + 0.1, z, 8, 1.4);
+  if (creature.pet && !isDropped && !isInWater) {
+    hitTarget(creature, time, 'whip');
+  }
+  if (!creature.pet && isDropped && onLand(x, z)) {
+    Object.assign(creature, { homeX: x, homeZ: z });              // from now on it lives here
+  }
+}
+
+/** Carried away to a nest: gone, until it crawls out of the ground again. */
 function loseGuineaPig(creature, time) {
   Object.assign(creature, { isHidden: true, pet: false, snatchedBy: null, heldBy: null,
     lostAt: time, hits: {} });
 }
+
+/** It crawls out of the ground where the Flugsaurier has caught it, and lives there from now on. */
+function crawlOut(creature, seconds) {
+  if (creature.isHidden) {
+    const { caughtX: x, caughtZ: z } = creature;
+    Object.assign(creature, { x, z, isHidden: false, crawling: CRAWL_TIME, speed: 0 });
+    if (onLand(x, z)) {
+      Object.assign(creature, { homeX: x, homeZ: z });
+    }
+  }
+  creature.crawling = Math.max(0, creature.crawling - seconds);
+  const below = creature.crawling / CRAWL_TIME;
+  const ground = groundHeight(creature.x, creature.z);
+  creature.y = ground - 0.4 * below;
+  creature.tilt = 0.25 * below * Math.sin(creature.crawling * 22);
+  if (creature.isSeen && guineaRandom() < seconds * 14) {
+    addSparks('earth', creature.x, ground + 0.05, creature.z, 3, 0.9);
+  }
+}
+
+
+// ----- In the airplane -----
+
+/** Where the guinea pigs sit in the airplane, from the middle of its wheels: [to the side, up,
+    forward]. First on the rim around her, then on its back and on the wings. */
+const PET_SEATS = [[0.36, 1.98, -0.05], [-0.36, 1.98, -0.05], [0, 2.02, -1.0], [0, 1.9, -1.55],
+  [0, 1.79, -2.1], [1.1, 1.3, 0.55], [-1.1, 1.3, 0.55], [1.9, 1.37, 0.55], [-1.9, 1.37, 0.55],
+  [2.7, 1.42, 0.55], [-2.7, 1.42, 0.55]];
+
+/** The guinea pigs near her that follow her get into the airplane with her. */
+function boardPets() {
+  for (const pet of followingPets()) {
+    const isNear = Math.hypot(pet.x - player.x, pet.z - player.z) < PET_BOARDING;
+    if (isNear && !pet.snatchedBy && !pet.heldBy) {
+      pet.isAboard = true;
+      pet.flung = null;
+    }
+  }
+}
+
+/** All of them get out beside her. Nothing has happened to them, not even in a crash. */
+function unboardPets() {
+  const aboard = creatures.filter((creature) => creature.isAboard);
+  aboard.forEach((pet, number) => {
+    const angle = player.heading + Math.PI + (number - (aboard.length - 1) / 2) * 0.7;
+    const x = player.x + Math.sin(angle) * 1.6;
+    const z = player.z + Math.cos(angle) * 1.6;
+    Object.assign(pet, { isAboard: false, x, z, heading: player.heading, speed: 0 });
+    pet.y = standHeight(pet);
+  });
+}
+
+/** It sits in the airplane and moves with it. */
+function sitAboard(creature) {
+  const aboard = creatures.filter((other) => other.isAboard);
+  const [side, up, ahead] = PET_SEATS[aboard.indexOf(creature) % PET_SEATS.length];
+  const { x, y, z, heading } = player.plane;
+  planeSpot.set(side, up, ahead).applyEuler(planeTurn);                     // see plane.js
+  Object.assign(creature, { x: x + planeSpot.x, y: y + planeSpot.y, z: z + planeSpot.z, heading,
+    speed: 0, tilt: 0 });
+}
+
+
+// ----- Following her and living on the meadows -----
 
 /** Hits for the player or for a guinea pig that follows her, see HIT_RULES in player.js. From
     another monster every hit takes a life, see fight.js. */
@@ -187,9 +298,9 @@ function followPlayer(creature, seconds, time) {
     creature.rest = foe === null ? 1 : 0;
     if (foe !== null) {
       // It fights: it jumps at the monster again and again
-      turnToward(creature, Math.atan2(dx, dz), seconds * 8);
+      const isFacing = turnToTarget(creature, foe, seconds, 8);
       creature.y = groundHeight(creature.x, creature.z) + Math.abs(Math.sin(time * 9)) * 0.25;
-      if (time >= (creature.nextBlow ?? 0)) {
+      if (isFacing && time >= (creature.nextBlow ?? 0)) {
         creature.nextBlow = time + PET_BLOW;
         hurtCreature(foe, time, true);
       }
@@ -201,9 +312,13 @@ function followPlayer(creature, seconds, time) {
   stepAhead(creature, seconds, PET_RUN, (x, z) => isDry(x, z));
 }
 
-/** For every update of a guinea pig: carried away, in the jaws of a plant, lost, following her,
-    or wild. */
+/** For every update of a guinea pig: in the airplane, carried away, in the jaws of a plant, lost,
+    crawling out of the ground, following her, or wild. */
 function moveGuinea(creature, seconds, time) {
+  if (creature.isAboard) {
+    sitAboard(creature);
+    return;
+  }
   if (creature.snatchedBy) {
     const hunter = creature.snatchedBy;
     const [x, y, z] = pointOf(hunter, 0, -CLAWS_BELOW, -CLAWS_BEHIND);
@@ -215,10 +330,9 @@ function moveGuinea(creature, seconds, time) {
     Object.assign(creature, { x, y: y - 0.3, z, speed: 0 });
     return;
   }
-  if (creature.isHidden) {
-    if (time > creature.lostAt + GUINEA_BACK) {
-      Object.assign(creature, { isHidden: false, x: creature.homeX, z: creature.homeZ,
-        y: groundHeight(creature.homeX, creature.homeZ) });
+  if (creature.crawling > 0 || creature.isHidden) {
+    if (creature.crawling > 0 || time > creature.lostAt + GUINEA_BACK) {
+      crawlOut(creature, seconds);
     }
     return;
   }
@@ -226,7 +340,8 @@ function moveGuinea(creature, seconds, time) {
     followPlayer(creature, seconds, time);
     return;
   }
-  const isNear = Math.hypot(player.x - creature.x, player.z - creature.z) < 1.5;
+  const isNear = Math.hypot(player.x - creature.x, player.z - creature.z) < 1.5
+    && Math.abs(player.y - creature.y) < 2;
   if (isNear && player.dandelions > 0 && game.isRunning) {
     player.dandelions -= 1;
     creature.pet = true;                 // it eats the dandelion and follows her
@@ -239,100 +354,6 @@ function moveGuinea(creature, seconds, time) {
 WAYS.guinea = moveGuinea;
 RETURNS.guinea = (creature) => {
   returnHome(creature);
-  Object.assign(creature, { pet: false, snatchedBy: null, heldBy: null, hits: {} });
-};
-
-
-// ----- The Flugsaurier hunt guinea pigs -----
-
-/** The nearest guinea pig that a Flugsaurier sees, or null. */
-function guineaPigFor(hunter) {
-  let best = null;
-  let bestDistance = SNATCH_REACH;
-  for (const creature of creatures) {
-    if (creature.kind.way !== 'guinea' || creature.isHidden || creature.snatchedBy) {
-      continue;
-    }
-    const distance = Math.hypot(creature.x - hunter.x, creature.z - hunter.z);
-    if (distance < bestDistance) {
-      best = creature;
-      bestDistance = distance;
-    }
-  }
-  return best;
-}
-
-/** Flying straight toward a point at a speed. Returns true when it is there. */
-function swoopTo(creature, seconds, x, y, z, speed) {
-  const dx = x - creature.x;
-  const dy = y - creature.y;
-  const dz = z - creature.z;
-  const distance = Math.hypot(dx, dy, dz);
-  const step = Math.min(distance, speed * seconds);
-  if (distance > 0.01) {
-    creature.x += (dx / distance) * step;
-    creature.y += (dy / distance) * step;
-    creature.z += (dz / distance) * step;
-    creature.heading = Math.atan2(dx, dz);
-  }
-  creature.speed = creature.kind.speed;
-  creature.stride += step;
-  return distance < 1.5;
-}
-
-/** For every update of a Flugsaurier: it circles, and from time to time it swoops down on a
-    guinea pig and carries it away. */
-function movePterosaur(creature, seconds, time) {
-  if (creature.hunt === undefined) {
-    creature.hunt = { state: 'circling', nextHunt: time + lerp(...SNATCH_PAUSE, guineaRandom()),
-      prey: null, carryLeft: 0 };
-  }
-  const hunt = creature.hunt;
-  // It leans into the curve while it circles
-  const lean = hunt.state === 'circling' ? 0.3 * creature.direction : 0;
-  creature.tilt = approach(creature.tilt ?? 0, lean, seconds * 0.5);
-  if (hunt.state === 'circling') {
-    flyAround(creature, seconds, time);
-    if (time >= hunt.nextHunt) {
-      hunt.prey = guineaPigFor(creature);
-      hunt.state = hunt.prey === null ? 'circling' : 'diving';
-      hunt.nextHunt = time + lerp(...SNATCH_PAUSE, guineaRandom());
-    }
-    return;
-  }
-  const { prey } = hunt;
-  if (hunt.state === 'diving') {
-    if (prey.isHidden || prey.snatchedBy) {
-      hunt.state = 'returning';
-      return;
-    }
-    if (swoopTo(creature, seconds, prey.x, prey.y + CLAWS_BELOW, prey.z, 20)) {
-      Object.assign(prey, { snatchedBy: creature, pet: false, heldBy: null });
-      hunt.state = 'carrying';
-      hunt.carryLeft = 8;
-    }
-    return;
-  }
-  if (hunt.state === 'carrying') {
-    hunt.carryLeft -= seconds;
-    swoopTo(creature, seconds, creature.homeX, groundHeight(creature.homeX, creature.homeZ)
-      + creature.kind.height, creature.homeZ, 12);
-    if (hunt.carryLeft <= 0) {
-      loseGuineaPig(prey, time);
-      hunt.state = 'returning';
-    }
-    return;
-  }
-  // Back to its circle, then on as before
-  const { x, z } = circlePlace(creature, time);
-  const y = Math.max(0, groundHeight(x, z)) + creature.kind.height;
-  if (swoopTo(creature, seconds, x, y, z, 14)) {
-    hunt.state = 'circling';
-  }
-}
-
-WAYS.pterosaur = movePterosaur;
-RETURNS.pterosaur = (creature) => {
-  returnHome(creature);
-  Object.assign(creature.hunt, { state: 'circling', prey: null });
+  Object.assign(creature, { pet: false, snatchedBy: null, heldBy: null, hits: {}, isAboard: false,
+    crawling: 0 });
 };

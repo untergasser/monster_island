@@ -170,9 +170,10 @@ function attackTarget(creature, seconds) {
   flame.attackLeft -= seconds;
   const place = placeOf(flame.target);
   let distance = Infinity;
+  let isFacing = false;
   if (place !== null) {
     distance = Math.hypot(place.x - creature.x, place.z - creature.z);
-    turnToward(creature, Math.atan2(place.x - creature.x, place.z - creature.z), seconds * 6);
+    isFacing = turnToTarget(creature, place, seconds, 6);
   }
   if (distance > FIREBALL_RANGE + 4) {
     flame.attackLeft = 0;               // gone or too far away: it runs on
@@ -180,8 +181,9 @@ function attackTarget(creature, seconds) {
   creature.speed = lerp(creature.speed, 0, Math.min(1, seconds * 10));
   flame.stillFor = creature.speed < 0.3 ? flame.stillFor + seconds : 0;
   flame.nextThrow -= seconds;
-  if (flame.stillFor >= AIM_TIME && flame.nextThrow <= 0 && distance <= FIREBALL_RANGE) {
-    throwShot('fire', handOf(creature), place, creature, {}, false);
+  const canThrow = flame.stillFor >= AIM_TIME && flame.nextThrow <= 0;
+  if (isFacing && canThrow && distance <= FIREBALL_RANGE) {
+    throwShot('fire', handOf(creature), place, creature, {});
     creature.throwing = 1;
     flame.nextThrow = THROW_PAUSE;
   }
@@ -277,22 +279,3 @@ function moveFlame(creature, seconds, time) {
 
 WAYS.flame = moveFlame;
 RETURNS.flame = hideInVolcano;
-
-/** The Flammenwesen of the field shows how it throws: when it has stood still for half a second
-    at the end of its way, a harmless fireball flies a few meters ahead. */
-function showThrowing(creature, seconds) {
-  creature.throwing = Math.max(0, (creature.throwing ?? 0) - seconds / 0.35);
-  if (creature.speed > 0.3) {
-    creature.stillFor = 0;
-    creature.hasThrown = false;
-    return;
-  }
-  creature.stillFor = (creature.stillFor ?? 0) + seconds;
-  if (creature.stillFor >= AIM_TIME && !creature.hasThrown) {
-    const goal = { x: creature.x + Math.sin(creature.heading) * 8, y: SHOWCASE.level,
-      z: creature.z + Math.cos(creature.heading) * 8 };
-    throwShot('fire', handOf(creature), goal, creature, {}, true);
-    creature.hasThrown = true;
-    creature.throwing = 1;
-  }
-}

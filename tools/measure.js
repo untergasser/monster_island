@@ -23,7 +23,7 @@ const MOST_DRAWINGS = 160;
 /** Where she runs, and in which direction: [name, x, z, heading], and where she flies: with the
     height above the ground at the end. */
 const RUNS = [
-  ['running on the field at the start', 30, 1095, Math.PI],
+  ['running on the meadow at the start', 30, 1095, Math.PI],
   ['running through the forest', -350, 150, 0.8],
   ['running through the jungle', 760, 380, 1.6],
   ['running below the volcano', -380, -330, 2.5],
@@ -35,7 +35,9 @@ const RUN_TIME = 10;          // seconds
 /** From these places one looks in all directions: from a grid over the whole island, and from
     where especially many things are to be seen. */
 const GRID = 250;             // meters between two places of the grid
-const SPECIAL_PLACES = [[30, 1095], [30, 960], [376, -784], [-640, -442]];
+const SOUTH_EAST = 1250;      // it goes so far to the east, the south and the west ...
+const NORTH = -1750;          // ... and to here in the north, behind the mountains
+const SPECIAL_PLACES = [[30, 1095], [30, 960], [310, -895], [500, -1270], [-640, -442]];
 
 /** The same from the airplane: so many meters above a wider grid, which reaches over the sea. */
 const FLIGHT_GRID = 500;
@@ -165,13 +167,13 @@ async function measure() {
   }
 
   const places = SPECIAL_PLACES.map(([x, z]) => [x, z, 0]);
-  for (let x = -1250; x <= 1250; x += GRID) {
-    for (let z = -1250; z <= 1250; z += GRID) {
+  for (let x = -SOUTH_EAST; x <= SOUTH_EAST; x += GRID) {
+    for (let z = NORTH; z <= SOUTH_EAST; z += GRID) {
       places.push([x, z, 0]);
     }
   }
   for (let x = -1500; x <= 1500; x += FLIGHT_GRID) {
-    for (let z = -1500; z <= 1500; z += FLIGHT_GRID) {
+    for (let z = -2000; z <= 1500; z += FLIGHT_GRID) {
       for (const height of FLIGHT_HEIGHTS) {
         places.push([x, z, height]);
       }

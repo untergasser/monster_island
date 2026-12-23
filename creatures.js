@@ -24,13 +24,12 @@ function isFarFromCaves(x, z) {
 }
 
 const distanceToVolcano = (x, z) => Math.hypot(x - VOLCANO.x, z - VOLCANO.z);
+const fromIslandMiddle = (x, z) => Math.hypot(x - ISLAND_MIDDLE.x, z - ISLAND_MIDDLE.z);
 
-/** Dry land that is not too steep, not in the crater, not on the field at the start and not on
-    the runway. */
+/** Dry land that is not too steep, not in the crater and not on the runway. */
 function onOpenLand(x, z, steepest) {
   return isDry(x, z, 0.5) && steepness(x, z) < steepest
-    && distanceToVolcano(x, z) > VOLCANO.craterRadius && outsideOfBox(x, z, SHOWCASE, 12) > 10
-    && outsideOfBox(x, z, RUNWAY, 4) > 6;
+    && distanceToVolcano(x, z) > VOLCANO.craterRadius && outsideOfBox(x, z, RUNWAY, 4) > 6;
 }
 
 /** Such land, and not in front of a cave. */
@@ -47,17 +46,16 @@ function nearCaves(x, z) {
   return onOpenLand(x, z, 0.42) && !isAboveTunnel;
 }
 
-const onSteepLand = (x, z) => onLand(x, z, 0.62);
 const onMeadow = (x, z) => onLand(x, z) && forestShare(x, z) < 0.35 && groundHeight(x, z) < 90
   && distanceToVolcano(x, z) > VOLCANO.foot && desertShare(x, z) < 0.3
   && jungleShare(x, z) < 0.3;
 const inForest = (x, z) => onLand(x, z) && forestShare(x, z) > 0.55;
 const inJungle = (x, z) => onLand(x, z) && jungleShare(x, z) > 0.5;
 const inDesert = (x, z) => onLand(x, z) && desertShare(x, z) > 0.55;
-const onMountain = (x, z) => onSteepLand(x, z) && groundHeight(x, z) > 120;
+const onHighland = (x, z) => onLand(x, z) && outsideOfHighland(x, z) < 0;
 const inCrater = (x, z) => distanceToVolcano(x, z) < 60;
 const inSea = (x, z) => groundHeight(x, z) < -2.5 && waterLevel(x, z) === 0
-  && Math.hypot(x, z) < 1650;
+  && fromIslandMiddle(x, z) < 1850;
 const nearCoast = (x, z) => inSea(x, z) && groundHeight(x, z) < -3 && groundHeight(x, z) > -14
   && Math.hypot(x - LAGOON.x, z - LAGOON.z) > LAGOON.radius + 40;
 const inShallowSea = (x, z) => inSea(x, z) && groundHeight(x, z) > -6;
@@ -66,8 +64,6 @@ const inLake = (x, z) => {
   return lake !== null && lake.level - groundHeight(x, z) > 0.6
     && lake.level - groundHeight(x, z) < 4;
 };
-const onBeach = (x, z) => groundHeight(x, z) > 1 && groundHeight(x, z) < 3
-  && waterLevel(x, z) === 0 && steepness(x, z) < 0.2;
 
 
 // ----- The kinds of creatures -----
@@ -81,85 +77,87 @@ const PLANT_COLORS = [['#e02a2a', WHITE], ['#ff7fc8', '#c2185b']];
 const GUINEA_COLORS = [['#9b6235', '#f1e2c8'], ['#f6f1ea', '#e08a3a'], ['#2f2a2a', '#f3efe9'],
   ['#d9822b', '#f6f1ea'], ['#8f8a86', '#f6f1ea']];
 
-/** Near the field at the start: here lives the first of the kinds with nearStart. */
-const START_MEADOW = [START.x + 110, START.z - 90, 50];
+/** Around the start: here live the first ones of the kinds with nearStart. */
+const START_MEADOW = [START.x, START.z - 80, 95];
+const START_BAY = [START.x, START.z + 200, 130];         // the sea before the beach there
 
 /** build(variant, isNear): makes its figure, with the fine skin for near the camera or with the
     coarse one for far away. way: how it moves. speed in meters per second, step: how fast its
     parts swing per meter if it has no legs that walk. home: where it may live, ground: where it
-    may walk (onLand if not given), roam: how far from home. leans: on a slope it stands on all
+    may walk (onLand if not given), roam: how far from home. nearStart: so many live at the start,
+    or in the startArea. leans: on a slope it stands on all
     its feet. huntsOnGround: it cannot reach who flies. seen: up to this distance it is drawn.
-    dot: its color on the map. body: how far it stays away from trees and stones. lives: so many
-    blows it bears (see fight.js), isAnimal: then it gives meat. isThing: nothing alive, it has no
-    pen on the field, and the map always shows it. isSolid: one cannot walk through it, like
-    through everything with lives. signAt: where its sign stands if it has no pen. */
+    dot: its color on the map. body: how far it stays away from trees and stones. widest: see
+    bodyOfFigure(). lives: so many blows it bears (see fight.js), isAnimal: then it gives meat.
+    isThing: nothing alive, and the map always shows it. isSolid: one cannot walk through it, like
+    through everything with lives. */
 const KINDS = [
   { name: 'Flammenwesen', build: buildFlame, count: 12, way: 'flame', speed: 5.5, lives: 3,
-    seen: 220, dot: '#ff8a1f', body: 0.5, throwsFire: true },
+    seen: 340, dot: '#ff8a1f', body: 0.5 },
   { name: 'Blattmonster', build: buildLeaf, count: 18, way: 'leaf', speed: 1.3, lives: 3,
-    seen: 140, dot: '#6fbf4a', body: 0.35, spraysAcid: true },
+    seen: 240, dot: '#6fbf4a', body: 0.35 },
   { name: 'Blitzmensch', build: buildLightningMan, count: 5, way: 'storm', speed: 3.5, lives: 3,
-    seen: 260, dot: '#ffd92e', body: 0.5, crackles: true },
+    seen: 380, dot: '#ffd92e', body: 0.5 },
   { name: 'Bossdrache', build: buildBossDragon, count: 1, way: 'boss', speed: 1.5, lives: 12,
-    home: inCrater, ground: inCrater, area: [VOLCANO.x, VOLCANO.z, 60], roam: 40, seen: 600,
+    home: inCrater, ground: inCrater, area: [VOLCANO.x, VOLCANO.z, 60], roam: 40, seen: 900,
     dot: '#ff2020', isBoss: true, body: 3 },
   { name: 'Dunkeldino', build: buildDarkDino, count: 8, way: 'dino', speed: 2.5, lives: 6,
-    seen: 220, dot: '#55505a', body: 0.7, huntsOnGround: true },
+    seen: 340, dot: '#55505a', body: 0.7, huntsOnGround: true },
   { name: 'T-Rex', build: buildTrex, count: 6, way: 'trex', speed: 2.4, lives: 6,
-    home: inJungle, roam: 100, seen: 240, dot: '#3f9e3a', body: 1.2, huntsOnGround: true },
+    home: inJungle, roam: 100, seen: 380, dot: '#3f9e3a', body: 1.2, huntsOnGround: true },
   { name: 'Sternmonster', build: buildStarMonster, count: 9, way: 'walk', speed: 1.5, lives: 3,
-    home: inDesert, roam: 60, seen: 140, dot: '#e8262d', body: 0.5 },
+    home: inDesert, roam: 60, seen: 280, dot: '#e8262d', body: 0.5 },
   { name: 'Antennenmonster', build: buildAntennaMonster, count: 7, way: 'antenna', speed: 1.5,
-    lives: 3, home: inForest, roam: 50, seen: 140, dot: '#5aa9f0', body: 0.6 },
-  { name: 'Neandertaler', build: buildCaveman, count: 6, way: 'caveman', speed: 1.6, lives: 3,
-    seen: 180, dot: '#e8813a', body: 0.6 },
+    lives: 3, home: inForest, roam: 50, seen: 280, dot: '#5aa9f0', body: 0.6 },
+  { name: 'Neandertaler', build: buildCaveman, count: 8, way: 'caveman', speed: 1.6, lives: 3,
+    seen: 320, dot: '#e8813a', body: 0.6 },
   { name: 'Puschel', build: (variant, isNear) => buildPuff(PUFF_COLORS[variant], isNear),
     variants: 3, count: 20, way: 'hop', speed: 1.6, step: 3.2, lives: 3, home: onMeadow,
-    roam: 40, seen: 100, dot: '#ff7fc8', nearStart: true, body: 0.35 },
+    roam: 40, seen: 180, dot: '#ff7fc8', nearStart: 2, body: 0.35 },
   { name: 'Fleischfressende Pflanze', variants: 2, count: 14, way: 'plant', size: 3, lives: 3,
     body: 0.9,
-    build: (variant, isNear) => buildPlant(...PLANT_COLORS[variant], isNear), seen: 200,
+    build: (variant, isNear) => buildPlant(...PLANT_COLORS[variant], isNear), seen: 320,
     dot: '#c2185b' },
-  { name: 'Spinne', build: buildSpider, count: 12, way: 'spider', speed: 1.3, step: 9, seen: 80,
+  { name: 'Spinne', build: buildSpider, count: 12, way: 'spider', speed: 1.3, step: 9, seen: 120,
     dot: '#e02a2a', lives: 3, body: 0.45 },
-  { name: 'Fledermaus', build: buildBat, count: 12, way: 'caveFly', speed: 3.5, seen: 80,
-    dot: '#2a2630', lives: 1, isAnimal: true, middle: 0 },
+  { name: 'Fledermaus', build: buildBat, count: 12, way: 'caveFly', speed: 3.5, seen: 130,
+    dot: '#2a2630', lives: 1, isAnimal: true, middle: 0, widest: 0.15 },
   { name: 'Flugsaurier', build: buildPterosaur, count: 5, way: 'pterosaur', speed: 11,
-    height: 60, home: onMeadow, radius: 150, seen: 700, dot: '#f08a2a', lives: 3,
-    isAnimal: true },
+    height: 60, home: onMeadow, radius: 150, seen: 1100, dot: '#f08a2a', lives: 3,
+    isAnimal: true, widest: 0.4 },
   { name: 'Rumpelvogel', build: buildFlameBird, count: 8, way: 'fly', speed: 6, height: 24,
-    home: onLand, radius: 60, seen: 260, dot: '#e8262d', lives: 3 },
+    home: onLand, radius: 60, seen: 400, dot: '#e8262d', lives: 3, widest: 0.35 },
   { name: 'Schmetterling', build: buildButterfly, count: 20, way: 'flutter', speed: 1.6,
-    height: 1.8, home: onMeadow, radius: 7, seen: 70, dot: null, nearStart: true },
+    height: 1.8, home: onMeadow, radius: 7, seen: 110, dot: null, nearStart: 4 },
   { name: 'Flugzeug', build: (variant, isNear) => buildPlane(variant, isNear), count: 1,
-    way: 'plane', seen: 1200, dot: '#e2302c', body: 0.8, isThing: true, isSolid: true,
-    signAt: { x: START.x + 11, z: START.z + 5, facing: -2 } },
-  { name: 'Pferd', build: buildHorse, count: 8, way: 'walk', speed: 2.2, rests: 0.5, lives: 3,
-    isAnimal: true, home: onMeadow, roam: 110, seen: 240, dot: '#b5652b', nearStart: true,
+    way: 'plane', seen: 1200, dot: '#e2302c', body: 0.8, widest: 0.8, isThing: true,
+    isSolid: true },
+  { name: 'Pferd', build: buildHorse, count: 9, way: 'horse', speed: 2.2, rests: 0.5, lives: 3,
+    isAnimal: true, home: onMeadow, roam: 110, seen: 380, dot: '#b5652b', nearStart: 2,
     body: 0.9, leans: true },
   { name: 'Meerschweinchen', build: (variant, isNear) => buildGuineaPig(GUINEA_COLORS[variant],
-    isNear), variants: 5, count: 40, way: 'guinea', speed: 0.9, step: 14, rests: 0.5, lives: 1,
-    isAnimal: true, home: onMeadow, roam: 25, seen: 60, dot: null, nearStart: true, body: 0.25,
+    isNear), variants: 5, count: 90, way: 'guinea', speed: 0.9, step: 14, rests: 0.5, lives: 1,
+    isAnimal: true, home: onMeadow, roam: 25, seen: 110, dot: null, nearStart: 10, body: 0.25,
     middle: 0.2, leans: true },
   { name: 'Oktopus', build: buildOctopus, count: 6, way: 'swim', speed: 1.2, depth: -0.55, lives: 3,
     isAnimal: true, body: 0.6,
-    home: nearCoast, ground: inSea, roam: 80, seen: 220, dot: '#f48fd0' },
-  { name: 'Tinti', build: buildSquid, count: 8, way: 'swim', speed: 2.2, depth: -0.2, lives: 3,
-    isAnimal: true, body: 0.35,
-    home: nearCoast, ground: inSea, roam: 100, seen: 220, dot: '#f25ab4' },
+    home: nearCoast, ground: inSea, roam: 80, seen: 300, dot: '#f48fd0' },
+  { name: 'Tinti', build: buildSquid, count: 14, way: 'tinti', speed: 2.2, depth: -0.2, lives: 3,
+    isAnimal: true, body: 0.35, nearStart: 2, startArea: START_BAY,
+    home: nearCoast, ground: inSea, roam: 100, seen: 300, dot: '#f25ab4' },
   { name: 'Sepia', build: buildCuttlefish, count: 5, way: 'swim', speed: 1.6, depth: 0.62,
     lives: 3, isAnimal: true, body: 0.8, size: 1.25, home: nearCoast, ground: inSea, roam: 140,
-    seen: 320, dot: '#7fd6ff', attacksBoats: true },
+    seen: 400, dot: '#7fd6ff', attacksBoats: true },
   { name: 'Koralle', build: (variant, isNear) => buildCoral(variant + 5, isNear), variants: 4,
-    count: 24, way: 'stay', home: inShallowSea, apart: 35, seen: 150, dot: null },
+    count: 24, way: 'stay', home: inShallowSea, apart: 35, seen: 200, dot: null },
   { name: 'Seerose', build: buildWaterLily, count: 14, way: 'stay', home: inLake, floats: true,
-    area: [LAKES[1].x, LAKES[1].z, LAKES[1].radius * 1.2], apart: 10, seen: 200, dot: null },
-  { name: 'Schwert', build: buildSword, count: 6, way: 'item', seen: 120, dot: '#ffd92e',
-    spots: [onBeach, inForest, onMountain, onMeadow, inDesert, inJungle], apart: 150 },
-  { name: 'Schwert in der Vitrine', build: buildSwordCase, count: 1, way: 'stay', seen: 60,
-    dot: null, at: swordCaseSpot },
-  { name: 'Boot', build: (variant, isNear) => buildBoat(variant, isNear), count: 13, way: 'boat',
-    speed: 5, step: 0.62, size: 1.25, seen: 300, dot: '#8a5530', isThing: true },
+    area: [LAKES[1].x, LAKES[1].z, LAKES[1].radius * 1.2], apart: 10, seen: 260, dot: null },
+  { name: 'Schwert', build: buildSword, count: 12, way: 'item', size: 1.4, seen: 260,
+    dot: '#ffd92e', isThing: true },
+  { name: 'Schwert in der Vitrine', build: buildSwordCase, count: 1, way: 'case', seen: 60,
+    dot: null, at: swordCaseSpot, isSolid: true },
+  { name: 'Boot', build: (variant, isNear) => buildBoat(variant, isNear), count: 15, way: 'boat',
+    speed: 5, step: 0.62, size: 1.25, seen: 400, dot: '#8a5530', isThing: true },
 ];
 
 /** At the end of the crystal cave, a few meters before its back wall. */
@@ -177,9 +175,11 @@ function swordCaseSpot() {
 
 const creatures = [];
 
+const WHOLE_ISLAND = [ISLAND_MIDDLE.x, ISLAND_MIDDLE.z, 1720];
+
 /** A random place where test() is true, not too close to the others. area: [x, z, radius] to
     search in a small circle, else on the whole island. */
-function findHome(random, test, others, apart, area = [0, 0, ISLAND_RADIUS * 1.15]) {
+function findHome(random, test, others, apart, area = WHOLE_ISLAND) {
   let best = null;
   const [middleX, middleZ, radius] = area;
   for (let tries = 0; tries < 1500; tries += 1) {
@@ -214,13 +214,66 @@ function sizeOfFigure(figure) {
   return box.getSize(new THREE.Vector3()).toArray();
 }
 
+/** Turns the bones of a figure as they are when it stands, for example with its tail curled.
+    sway: how far its tail swings to a side, from -1 to 1. */
+function poseFigure(figure, sway) {
+  figure.traverse((part) => {
+    const { motion, rest } = part.userData;
+    if (part.isBone && rest !== undefined) {
+      part.rotation.set(...rest);
+      if (motion.type === 'wave' && motion.axis === 'y') {
+        part.rotation.y += sway * motion.amount;
+      }
+    }
+  });
+  figure.updateMatrixWorld(true);
+}
+
+const BODY_SLICES = 11;           // a body is cut into so many slices from its back to its front
+
+/** The body of a figure as seen from above, for bumping into it: where its back and its front are,
+    and how far each of its slices reaches to the sides, all in meters. Of a figure that stands only
+    what is between the knees and the head of the player. widest: at most so wide, because wings are
+    in nobody's way. */
+function bodyOfFigure(figure, scale, widest = Infinity) {
+  const points = [];
+  const spot = new THREE.Vector3();
+  let [lowest, highest] = [Infinity, -Infinity];
+  for (const sway of [-0.5, 0.5]) {                         // a long tail sways to both sides
+    poseFigure(figure, sway);
+    for (const part of figure.children.filter((child) => child.isSkinnedMesh)) {
+      for (let i = 0; i < part.geometry.attributes.position.count; i += 3) {
+        part.getVertexPosition(i, spot).multiplyScalar(scale);
+        points.push(spot.toArray());
+        lowest = Math.min(lowest, spot.y);
+        highest = Math.max(highest, spot.y);
+      }
+    }
+  }
+  const isStanding = lowest > -0.1;                         // what flies or swims is met anywhere
+  const from = isStanding ? Math.min(0.3, 0.2 * highest) : lowest;
+  const to = isStanding ? 1.6 : highest;
+  const inTheWay = points.filter(([, y]) => y >= from && y <= to);
+  const ends = inTheWay.map(([, , z]) => z);
+  const [back, front] = ends.reduce(([low, high], z) => [Math.min(low, z), Math.max(high, z)],
+    [Infinity, -Infinity]);
+  const widths = new Array(BODY_SLICES).fill(0);
+  for (const [x, , z] of inTheWay) {
+    const slice = Math.min(BODY_SLICES - 1,
+      Math.floor(((z - back) / (front - back)) * BODY_SLICES));
+    widths[slice] = Math.min(widest, Math.max(widths[slice], Math.abs(x)));
+  }
+  return { back, front, widths };
+}
+
 /** A new figure of a kind: a copy of the template for this kind and variant, which is built only
-    once, also for the field at the start. At first it has only its coarse skin. */
+    once. At first it has only its coarse skin. */
 function makeFigure(kind, variant) {
   const key = kind.name + variant;
   if (!templates.has(key)) {
     const template = { kind, variant, figure: kind.build(variant, false), copies: [] };
     template.figure.userData.box = sizeOfFigure(template.figure);
+    template.figure.userData.body = bodyOfFigure(template.figure, kind.size ?? 1, kind.widest);
     templates.set(key, template);
     coarseTemplates.push(template);
   }
@@ -246,12 +299,13 @@ function buildNextFineSkin() {
   }
 }
 
-/** What every creature needs to be moved, on the island and in the field at the start. */
+/** What every creature needs to be moved. */
 function makeCreature(kind, figure, seed) {
   const creature = {
     kind, figure, parts: [], seed, x: 0, y: 0, z: 0, heading: 0, speed: 0, stride: 0,
     walked: 0, steps: seed, lift: 0, rest: 0, waited: 0, isNear: false, isInScene: false,
-    box: figure.userData.box.map((size) => size * figure.scale.x), fallen: null, wounds: 0,
+    box: figure.userData.box.map((size) => size * figure.scale.x), body: figure.userData.body,
+    fallen: null, wounds: 0,
     hurtAt: -100, huntTime: 0, restUntil: 0,
   };
   figure.traverse((part) => {
@@ -269,7 +323,7 @@ function makeCreatures() {
     for (let i = 0; i < kind.count; i += 1) {
       const figure = makeFigure(kind, i % (kind.variants ?? 1));
       const creature = Object.assign(makeCreature(kind, figure, random() * 100), {
-        index: creatures.length, heading: random() * Math.PI * 2, steps: random() * 10,
+        index: creatures.length, number: i, heading: random() * Math.PI * 2, steps: random() * 10,
         homeX: 0, homeZ: 0, goalX: 0, goalZ: 0, timer: 0, isResting: false,
         angle: random() * Math.PI * 2, radius: 1, direction: random() < 0.5 ? -1 : 1,
         cave: null, along: 0, side: 0,
@@ -319,6 +373,9 @@ function placeCreature(creature, random, homes, number) {
     RETURNS.plane(creature);                    // see plane.js
     return true;
   }
+  if (kind.way === 'item') {
+    return placeSword(creature, number);        // see swords.js
+  }
   if (kind.way === 'caveFly') {
     creature.cave = CAVES[number % CAVES.length];
     const total = creature.cave.lengths.at(-1);
@@ -331,10 +388,10 @@ function placeCreature(creature, random, homes, number) {
     Object.assign(creature, { x: spot.x, y: spot.y, z: spot.z, heading: spot.heading });
     return true;
   }
-  const test = kind.spots === undefined ? kind.home : kind.spots[number % kind.spots.length];
   const apart = kind.apart ?? kind.roam ?? kind.radius ?? 60;
-  const area = number === 0 && kind.nearStart ? START_MEADOW : kind.area;
-  const home = findHome(random, test, homes, apart, area);
+  const isNearStart = number < (kind.nearStart ?? 0);
+  const area = isNearStart ? kind.startArea ?? START_MEADOW : kind.area;
+  const home = findHome(random, kind.home, homes, apart, area);
   if (home === null) {
     return false;
   }
@@ -353,6 +410,22 @@ function turnToward(creature, goal, most) {
   let turn = goal - creature.heading;
   turn = Math.atan2(Math.sin(turn), Math.cos(turn));
   creature.heading += clamp(turn, -most, most);
+}
+
+const FACING = 0.35;              // radians: who looks so nearly at somebody faces him
+
+/** Does a creature look toward a place { x, z }? most: so far beside it, in radians. */
+function looksAt(creature, { x, z }, most = FACING) {
+  const away = Math.atan2(x - creature.x, z - creature.z) - creature.heading;
+  return Math.abs(Math.atan2(Math.sin(away), Math.cos(away))) < most;
+}
+
+/** Before every attack a monster turns toward its target, at most so many radians per second.
+    Returns true when it faces the target: only then it may attack. */
+function turnToTarget(creature, target, seconds, fast) {
+  const goal = Math.atan2(target.x - creature.x, target.z - creature.z);
+  turnToward(creature, goal, seconds * fast);
+  return looksAt(creature, target);
 }
 
 /** A new goal near home, or a little rest. */
@@ -382,45 +455,63 @@ function chooseGoal(creature) {
 
 const nearBody = { x: 0, z: 0 };
 
-/** How wide the round body of a creature is, from its middle line to its side. */
+/** How wide a creature is for others of its size, from its middle line to its side. */
 const halfWidthOf = (creature) => Math.min(creature.kind.body ?? 1, creature.box[0] / 2);
 
-/** How far a place is from the body of a creature: 0 at its side, negative inside. Seen from
-    above, a body is a line from its front to its back with something round around it; nose and
-    tail stick out a little, so that it can reach somebody with its teeth. nearBody is then the
-    nearest place on this line. */
+/** How far a place is from the body of a creature: 0 at its edge, negative inside. The body is as
+    one sees it from above, with its tail and its arms, see bodyOfFigure(). nearBody is then its
+    nearest place, for somebody inside of it the one in its middle. */
 function distanceToBody(creature, x, z) {
-  const radius = halfWidthOf(creature);
-  const half = Math.max(0, creature.box[2] * 0.36 - radius);
+  const { back, front, widths } = creature.body;
   const aheadX = Math.sin(creature.heading);
   const aheadZ = Math.cos(creature.heading);
-  const along = clamp((x - creature.x) * aheadX + (z - creature.z) * aheadZ, -half, half);
-  nearBody.x = creature.x + aheadX * along;
-  nearBody.z = creature.z + aheadZ * along;
-  return Math.hypot(x - nearBody.x, z - nearBody.z) - radius;
+  // Seen from the creature: so far ahead of it and so far to its side
+  const ahead = (x - creature.x) * aheadX + (z - creature.z) * aheadZ;
+  const side = (x - creature.x) * aheadZ - (z - creature.z) * aheadX;
+  const long = (front - back) / BODY_SLICES;
+  let least = Infinity;
+  let nearAhead = 0;
+  let nearSide = 0;
+  widths.forEach((width, slice) => {
+    const onAhead = clamp(ahead, back + slice * long, back + (slice + 1) * long);
+    const onSide = clamp(side, -width, width);
+    let distance = Math.hypot(ahead - onAhead, side - onSide);
+    if (distance === 0) {
+      distance = Math.abs(side) - width;                    // inside of this slice
+    }
+    if (distance < least) {
+      least = distance;
+      nearAhead = onAhead;
+      nearSide = distance > 0 ? onSide : 0;
+    }
+  });
+  nearBody.x = creature.x + aheadX * nearAhead + aheadZ * nearSide;
+  nearBody.z = creature.z + aheadZ * nearAhead - aheadX * nearSide;
+  return least;
 }
 
-/** Pushes the player or a creature { x, y, z } with this radius out of all creatures of a list
-    that are near it. The guinea pigs that follow her and the T-Rex she rides are never in the
-    way. */
-function pushOutOfCreatures(body, radius, list = creatures) {
-  for (const other of list) {
-    const isFar = Math.abs(other.x - body.x) > 9 || Math.abs(other.z - body.z) > 9;
+/** Pushes the player or a creature { x, y, z } with this radius out of all creatures that are near
+    it. The guinea pigs that follow her and the animal she rides are never in the way. */
+function pushOutOfCreatures(body, radius) {
+  for (const other of creatures) {
+    const isFar = Math.abs(other.x - body.x) > 11 || Math.abs(other.z - body.z) > 11;
     const isBody = other.kind.lives !== undefined || other.kind.isSolid === true;
     if (isFar || other === body || !isBody || other.fallen !== null
         || other.isHidden === true || other.pet === true || other === player.riding) {
       continue;
     }
     const isAbove = body.y > other.y + other.box[1] || body.y + 1.6 < other.y;
-    const missing = radius - distanceToBody(other, body.x, body.z);
-    if (isAbove || missing <= 0) {
-      continue;
+    // Twice, because in a corner it can be pushed from one part of the body to another one
+    for (let k = 0; k < 2 && !isAbove; k += 1) {
+      const missing = radius - distanceToBody(other, body.x, body.z);
+      if (missing > 0) {
+        const dx = body.x - nearBody.x;
+        const dz = body.z - nearBody.z;
+        const length = Math.max(0.001, Math.hypot(dx, dz));
+        body.x += (dx / length) * missing;
+        body.z += (dz / length) * missing;
+      }
     }
-    const dx = body.x - nearBody.x;
-    const dz = body.z - nearBody.z;
-    const length = Math.max(0.001, Math.hypot(dx, dz));
-    body.x += (dx / length) * missing;
-    body.z += (dz / length) * missing;
   }
 }
 
@@ -439,6 +530,15 @@ function stopAtPlayer(creature) {
     creature.x += (dx / length) * missing;
     creature.z += (dz / length) * missing;
   }
+}
+
+/** In a cave creatures go along its middle line. Has this one just walked into the player, coming
+    from x, z? Then it has to wait there. */
+function walksIntoPlayer(creature, x, z) {
+  const isBeside = isPlayerThere() && Math.abs(player.y - creature.y) < 2.5;
+  const before = Math.hypot(x - player.x, z - player.z);
+  const after = Math.hypot(creature.x - player.x, creature.z - player.z);
+  return isBeside && after < before && distanceToBody(creature, player.x, player.z) < BODY_RADIUS;
 }
 
 
@@ -470,6 +570,11 @@ function staysOnHunt(creature, target, seconds, time, { x, z, reach }) {
 
 // ----- Walking, swimming, flying -----
 
+/** How high a creature stands at its place: on the ground, or in deep water up to its neck. */
+function standHeight({ x, z, box }) {
+  return Math.max(groundHeight(x, z), waterLevel(x, z) - 0.6 * box[1]);
+}
+
 /** One step at the wanted speed where isGround(x, z) allows it, around trees and stones. Who was
     thrown to a place where it may not be can walk away from there.
     Returns false if the ground did not allow the step. */
@@ -486,13 +591,13 @@ function stepAhead(creature, seconds, wanted, isGround) {
   } else {
     creature.speed = 0;
   }
-  creature.y = groundHeight(creature.x, creature.z);
+  creature.y = standHeight(creature);
   if (creature.isSeen && creature.pet !== true) {
     pushOutOfCreatures(creature, halfWidthOf(creature));
     stopAtPlayer(creature);
   }
   pushOutOfObstacles(creature, creature.kind.body ?? 0.5);
-  creature.y = groundHeight(creature.x, creature.z);
+  creature.y = standHeight(creature);
   return isAllowed;
 }
 
@@ -530,7 +635,7 @@ function walkAround(creature, seconds) {
     creature.stride += step;
     if (kind.body !== undefined) {
       // Around other creatures, trees and stones, as the player
-      creature.y = kind.way === 'swim' ? kind.depth : groundHeight(x, z);
+      creature.y = kind.depth ?? groundHeight(x, z);
       if (creature.isSeen) {
         pushOutOfCreatures(creature, halfWidthOf(creature));
         stopAtPlayer(creature);
@@ -541,7 +646,7 @@ function walkAround(creature, seconds) {
     creature.speed = 0;
     creature.timer = 0;
   }
-  creature.y = kind.way === 'swim' ? kind.depth : groundHeight(creature.x, creature.z);
+  creature.y = kind.depth ?? standHeight(creature);
 }
 
 /** Where a flyer is on its wide circle at a time, along the ground: { x, z }. */
@@ -634,17 +739,11 @@ function stayThere(creature) {
   }
 }
 
-/** A sword floats above the ground and turns, so that one sees it from far. */
-function floatThere(creature, seconds, time) {
-  creature.y = groundHeight(creature.x, creature.z) + 1 + 0.15 * Math.sin(time * 2 + creature.seed);
-  creature.heading += seconds * 1.2;
-}
-
 /** Back at its home, as in the beginning. */
 function returnHome(creature) {
   const { kind, homeX, homeZ } = creature;
   Object.assign(creature, { x: homeX, z: homeZ, timer: 0,
-    y: kind.way === 'swim' ? kind.depth : groundHeight(homeX, homeZ) + (kind.height ?? 0) });
+    y: kind.depth ?? groundHeight(homeX, homeZ) + (kind.height ?? 0) });
 }
 
 /** How the creatures of every way come back after they were defeated, see comeBack() in
@@ -654,13 +753,14 @@ const RETURNS = {};
 /** What moves the creatures of every way. Those with a speciality add theirs in their files. */
 const WAYS = {
   walk: walkAround, swim: walkAround, fly: flyAround, flutter: flyAround, stay: stayThere,
-  item: floatThere,
 };
 
 
 // ----- Drawing -----
 
-const NEAR_SKIN = 26;             // a figure has its fine skin up to so many times its own size
+const NEAR_SKIN = 48;             // a figure has its fine skin up to so many times its own size ...
+const NEAR_SKIN_RANGE = [42, 200];    // ... but at least and at most up to so many meters
+const FINE_TRIANGLES = 120000;    // so many triangles all fine skins together may have
 const HOP_HEIGHT = 0.35;
 
 /** Swinging to and fro like a sine, but with an even speed in between: so a foot stays where it
@@ -748,11 +848,12 @@ function actionAngle(creature, motion, angle) {
   return angle;
 }
 
-/** Things a creature can lose for a while: its spear (caveman.js), its claws (antenna.js), and
-    the whole body of a spider that attacks (spider.js). */
+/** Things a creature can lose for a while: its spear (caveman.js), its claws (antenna.js), the
+    sword in the glass case (swords.js), and the whole body of a spider that attacks (spider.js). */
 function isGone(creature, motion) {
   return (motion.isSpear && creature.hasSpear === false)
     || (motion.isClaws && creature.hasClaws === false)
+    || (motion.isCased && creature.isTaken === true)
     || (motion.vanishes && creature.isInvisible === true);
 }
 
@@ -777,7 +878,7 @@ function moveBones(creature, moving, time) {
     if (motion.curls) {
       part.rotation.x -= rest[0] * (creature.uncurl ?? 0);    // the tail unrolls, see dino.js
     }
-    if (motion.isSpear || motion.isClaws || motion.vanishes) {
+    if (motion.isSpear || motion.isClaws || motion.isCased || motion.vanishes) {
       part.scale.setScalar(isGone(creature, motion) ? 0.001 : 1);
     }
   }
@@ -838,43 +939,74 @@ function animateCreature(creature, time) {
     figure.rotation.set(-creature.nose, creature.heading, creature.tilt);
     return;
   }
+  if (creature.isAboard) {
+    figure.rotation.copy(planeTurn);                      // with the airplane, see guinea.js
+    return;
+  }
   const lean = kind.leans && !creature.flung ? leanOf(creature) : 0;
   creature.lean = lerp(creature.lean ?? lean, lean, 0.2);
   figure.rotation.set(creature.lean, creature.heading, tilt);
 }
 
-/** The fine skin near the camera, the coarse one far away. */
-function chooseSkin(creature) {
+/** How far away a creature is, as a share of the distance up to which it has its fine skin. */
+function skinDistance(creature) {
   const { figure } = creature;
-  if (!figure.userData.hasFineSkin) {
-    return;
+  const size = figure.userData.radius * figure.scale.x;
+  return figure.position.distanceTo(camera.position)
+    / clamp(size * NEAR_SKIN, ...NEAR_SKIN_RANGE);
+}
+
+/** How many triangles the fine skin of a figure has. */
+function fineTriangles({ children }) {
+  let sum = 0;
+  for (const part of children) {
+    sum += part.userData.isFine === true ? part.geometry.index.count / 3 : 0;
   }
-  const distance = figure.position.distanceTo(camera.position);
-  const reach = figure.userData.radius * figure.scale.x * NEAR_SKIN;
-  // A little farther away until it changes back, so that it does not change all the time
-  const isNear = distance < (creature.isNear ? reach * 1.1 : reach);
-  if (isNear === creature.isNear) {
-    return;
-  }
-  creature.isNear = isNear;
-  for (const part of figure.children) {
-    if (part.isSkinnedMesh) {
-      part.visible = (part.userData.isFine === true) === isNear;
+  return sum;
+}
+
+/** For every picture: the fine skin for the creatures nearest to the camera, the coarse one for the
+    others. The nearest one always has it. */
+function chooseSkins() {
+  const near = [];
+  for (const creature of creatures) {
+    if (creature.isInScene && creature.figure.userData.hasFineSkin) {
+      // A little farther away until it changes back, so that it does not change all the time
+      const distance = skinDistance(creature) / (creature.isNear ? 1.1 : 1);
+      near.push({ creature, distance });
     }
   }
+  near.sort((a, b) => a.distance - b.distance);
+  let triangles = 0;
+  near.forEach(({ creature, distance }, number) => {
+    let isNear = distance < 1;
+    if (isNear) {
+      triangles += fineTriangles(creature.figure);
+      isNear = number === 0 || triangles < FINE_TRIANGLES;
+    }
+    if (isNear === creature.isNear) {
+      return;
+    }
+    creature.isNear = isNear;
+    for (const part of creature.figure.children) {
+      if (part.isSkinnedMesh) {
+        part.visible = (part.userData.isFine === true) === isNear;
+      }
+    }
+  });
 }
 
 /** Draws a creature in this picture, or takes it out of the scene: so the many creatures nobody
     sees cost no time. */
-function drawCreature(creature, isVisible, group, time) {
+function drawCreature(creature, isVisible, time) {
   const { figure } = creature;
   figure.visible = isVisible;
   if (creature.isInScene !== isVisible) {
     creature.isInScene = isVisible;
     if (isVisible) {
-      group.add(figure);
+      scene.add(figure);
     } else {
-      group.remove(figure);
+      scene.remove(figure);
     }
   }
   if (!isVisible) {
@@ -882,8 +1014,7 @@ function drawCreature(creature, isVisible, group, time) {
   }
   // Who has fallen does not move any more
   animateCreature(creature, creature.fallen === null ? time : 0);
-  chooseSkin(creature);
-  if (creature.isInvisible !== true && !(creature.fallen?.lies > LIE_TIME)) {
+  if (creature.isInvisible !== true && !creature.isAboard && !(creature.fallen?.lies > LIE_TIME)) {
     addShadow(creature.x, creature.y, creature.z, figure.userData.shadow * figure.scale.x);
   }
 }
@@ -915,24 +1046,23 @@ function flingCreature(creature, speedX, speedZ) {
   creature.flung = { speedX, speedY: 5, speedZ };
 }
 
-/** Flying after a whip, until it hits a tree or a stone, or lands. A guinea pig that follows
-    the player is hit then, like her (guinea.js), but not when it lands in water. */
+/** Flying after a whip, until it hits a tree or a stone, or lands. */
 function flyAway(creature, seconds, time) {
   const { flung } = creature;
   creature.x += flung.speedX * seconds;
   creature.z += flung.speedZ * seconds;
-  flung.speedY -= 18 * seconds;
+  flung.speedY = Math.max(flung.speedY - 18 * seconds, flung.isDropped ? -DROP_SPEED : -Infinity);
   creature.y += flung.speedY * seconds;
   if (pushOutOfObstacles(creature, creature.kind.body ?? 0.5).isHit) {
     flung.speedX = 0;
     flung.speedZ = 0;
   }
-  const ground = groundHeight(creature.x, creature.z);
+  const ground = standHeight(creature);
   if (creature.y <= ground) {
     creature.y = ground;
     creature.flung = null;
-    if (creature.pet && waterLevel(creature.x, creature.z) < ground + 0.3) {
-      hitTarget(creature, time, 'whip');
+    if (creature.kind.way === 'guinea') {
+      landGuineaPig(creature, flung, time);                       // see guinea.js
     }
   }
 }
@@ -945,7 +1075,7 @@ function moveCreatures(seconds, time, frame) {
     creature.isSeen = isSeen;
     creature.waited += seconds;
     if (!isSeen && (frame + creature.index) % 10 !== 0) {
-      drawCreature(creature, false, scene, time);
+      drawCreature(creature, false, time);
       continue;
     }
     if (creature.fallen !== null) {
@@ -956,12 +1086,14 @@ function moveCreatures(seconds, time, frame) {
       WAYS[creature.kind.way](creature, Math.min(1, creature.waited), time);
     }
     creature.waited = 0;
-    drawCreature(creature, isSeen && creature.isHidden !== true, scene, time);
+    drawCreature(creature, isSeen && creature.isHidden !== true, time);
   }
+  chooseSkins();
 }
 
-/** Dots for the map: creatures near the player, and always the boss, the boats and the
-    airplane, unless she sits in it. */
+/** Dots for the map: creatures near the player, and always the boss, the boats, the swords and the
+    airplane, unless she sits in it. While she flies, also all Flugsaurier, so that she finds
+    them. */
 function creatureDots() {
   const dots = [];
   for (const creature of creatures) {
@@ -969,9 +1101,11 @@ function creatureDots() {
     const distance = Math.hypot(creature.x - player.x, creature.z - player.z);
     const isThere = creature.isHidden !== true && creature.fallen === null
       && creature !== player.plane;
-    if (kind.dot !== null && isThere && (distance < 400 || kind.isBoss || kind.isThing)) {
+    const isWanted = kind.way === 'pterosaur' && player.plane !== null;
+    const isShown = distance < 400 || kind.isBoss || kind.isThing || isWanted;
+    if (kind.dot !== null && isThere && isShown) {
       dots.push({ x: creature.x, z: creature.z, color: kind.dot, isBig: kind.isBoss === true,
-        isPlane: kind.way === 'plane', heading: creature.heading });
+        isPlane: kind.way === 'plane', isSword: kind.way === 'item', heading: creature.heading });
     }
   }
   return dots;

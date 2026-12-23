@@ -23,19 +23,20 @@ liegen im Ordner [scan](scan).
 
 ## Was du erleben kannst
 
-- **Die Insel entdecken:** Wald, Dschungel, Wüste, Schneeberge, Höhlen, zwei Seen und ein Vulkan,
-  der immer wieder ausbricht. Es wird Nacht, es regnet und gewittert.
-- **Die Monster kennenlernen:** Auf der Wiese am Start wohnt jedes in seinem eigenen Gehege.
-- **Fliegen, rudern, reiten:** Das Flugzeug steht neben dem Start, Boote liegen an den Ufern, und
-  ein T-Rex wird zahm, wenn du ihm Fleisch zuwirfst.
-- **Dich wehren:** Mit einem Schwert, oder mit Meerschweinchen, die für dich kämpfen, wenn du sie
-  mit Löwenzahn fütterst.
+- **Die Insel entdecken:** Wald, Dschungel, Wüste, Höhlen, zwei Seen, Schneeberge mit einer
+  Hochebene und ein Vulkan, der immer wieder ausbricht. Es wird Nacht, es regnet und gewittert.
+- **Reiten, rudern, fliegen:** Pferde lassen dich sofort aufsteigen, ein T-Rex erst, wenn du ihm
+  Fleisch zugeworfen hast. Boote liegen an den Ufern, das Flugzeug steht neben dem Start.
+- **Dich wehren:** Mit einem Schwert, die Karte zeigt, wo welche sind. Oder mit Meerschweinchen,
+  die für dich kämpfen, wenn du sie mit Löwenzahn fütterst.
+- **Meerschweinchen retten:** Flugsaurier tragen sie in ihre Nester auf den Gipfeln. Triffst du
+  einen vom Flugzeug aus, lässt er sein Meerschweinchen los. Deine eigenen fliegen mit dir mit.
 
 | ![Der Bossdrache fliegt um den Vulkan](pictures/dragon.jpg) | ![Ein Dunkeldino in der Kristallhöhle](pictures/crystal.jpg) |
 | :---: | :---: |
 | Der Bossdrache kommt heraus, wenn der Vulkan ausbricht | In den Höhlen wohnt der Dunkeldino |
-| ![Ein Blitzmensch im Gewitter](pictures/storm.jpg) | ![Die Wiese am Start mit den Gehegen](pictures/field.jpg) |
-| Blitzmenschen tauchen nur bei Regen und Gewitter auf | Die Wiese am Start mit den Gehegen |
+| ![Ein Blitzmensch im Gewitter](pictures/storm.jpg) | ![Auf der Hochebene steht ein Neandertaler, dahinter Schneeberge](pictures/plateau.jpg) |
+| Blitzmenschen tauchen nur bei Regen und Gewitter auf | Auf der Hochebene wohnen die Neandertaler |
 
 ## Steuerung
 
@@ -43,9 +44,9 @@ liegen im Ordner [scan](scan).
 | --- | --- | --- | --- | --- |
 | Laufen | `W` `A` `S` `D` | Steuerkreuz | linker Stick | links wischen |
 | Rennen | Umschalttaste | Y festhalten | linker Knopf | links weit wischen |
-| Springen, einsteigen | Leertaste | B | unterer Knopf | roter Pfeil |
+| Springen, auf- und einsteigen | Leertaste | B | unterer Knopf | roter Pfeil |
 | Umsehen | Pfeiltasten oder Maus ziehen | L und R | rechter Stick | rechts wischen |
-| Zuschlagen | `E` oder Klick | A | rechter Knopf | grauer Knopf |
+| Zuschlagen, im Flugzeug feuern | `E` oder Klick | A | rechter Knopf | grauer Knopf |
 | Fleisch werfen | `F` | X | oberer Knopf | brauner Knopf |
 | Große Karte | `M` | Select | Select | auf die Karte tippen |
 | Pause | `P` | Start | Start | Knopf oben links |

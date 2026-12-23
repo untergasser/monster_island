@@ -38,6 +38,12 @@ const COLORS = {
 
 const RUNWAY_HALF = 8;          // half the width of the asphalt of the runway, in meters
 
+/** How far a place is from the path that goes from the start to the runway. */
+function distanceToPath(x, z) {
+  return distanceToLine(x, z, START.x + 3, START.z, RUNWAY.x - RUNWAY.halfWidth + 4,
+    RUNWAY.z - RUNWAY_HALF);
+}
+
 const rockColor = new THREE.Color();
 
 /** The color of the rock at a place: sandstone in the desert, dark basalt at the volcano, grey
@@ -110,29 +116,19 @@ function groundColor(x, z, height, steep, target) {
   onStones.share = smoothstep(0.5, 3, aboveWater) * Math.max(snow, 0.75 - 0.4 * nearVolcano
     - 0.35 * smoothstep(0.4, 0.6, steep));
 
-  // Rock where it is steep, there the snow slides off
-  const rocky = smoothstep(0.32, 0.52, steep)
+  // Rock where it is steep, there the snow slides off. High up rock comes through sooner
+  const highUp = 0.12 * smoothstep(120, 220, height);
+  const rocky = smoothstep(0.32 - highUp, 0.52 - highUp, steep)
     * smoothstep(0.5, lerp(4, 1.2, smoothstep(0.45, 0.6, steep)), aboveWater);
   if (rocky > 0) {
     color.lerp(colorOfRock(x, z, height, desert, nearVolcano, rockColor), rocky);
   }
-  color.lerp(COLORS.snow, snow * smoothstep(0.62, 0.42, steep));
+  color.lerp(COLORS.snow, snow * smoothstep(0.42, 0.24, steep));
   color.lerp(COLORS.crater, smoothstep(VOLCANO.craterRadius - 10, VOLCANO.craterRadius - 30,
     toVolcano));
 
-  // The field at the start: a mown lawn with a path of gravel in the middle
-  const field = outsideOfBox(x, z, SHOWCASE, 12);
-  if (field < 8) {
-    color.lerp(COLORS.lawn, smoothstep(8, -2, field) * smoothstep(0.3, 1.5, aboveWater));
-    const path = Math.abs(x - SHOWCASE.x) < 3.2 && field < 0;
-    if (path) {
-      color.copy(COLORS.path);
-    }
-  }
   // A path to the runway, and mown grass around it. Its picture lies on top, see runway.js
-  const toPath = distanceToLine(x, z, START.x + 3, START.z, RUNWAY.x - RUNWAY.halfWidth + 4,
-    RUNWAY.z - RUNWAY_HALF);
-  color.lerp(COLORS.path, smoothstep(3.6, 2.2, toPath));
+  color.lerp(COLORS.path, smoothstep(3.6, 2.2, distanceToPath(x, z)));
   const strip = outsideOfBox(x, z, RUNWAY, 4);
   if (strip < 12) {
     color.lerp(COLORS.lawn, smoothstep(12, 0, strip));
@@ -186,7 +182,7 @@ function paintGround() {
   const seaFloor = [...lookThroughWater(color.copy(COLORS.seaFloor), -DEEP_SEA).toArray()
     .map(toByte), 0];
   for (let row = 0; row < GRID_COUNT; row += 1) {
-    const z = row * GROUND_CELL - GROUND_SIZE / 2;
+    const z = GROUND_NORTH + row * GROUND_CELL;
     for (let column = 0; column < GRID_COUNT; column += 1) {
       const corner = row * GRID_COUNT + column;
       const i = corner * 4;
@@ -195,7 +191,7 @@ function paintGround() {
         groundPaint.paint.set(seaFloor, i);
         continue;
       }
-      const x = column * GROUND_CELL - GROUND_SIZE / 2;
+      const x = GROUND_WEST + column * GROUND_CELL;
       const steep = Math.max(gridSteepness(column, row), 0.85 * steepestWay(column, row));
       groundColor(x, z, height, steep, color);
       groundPaint.paint[i] = toByte(color.r);
@@ -245,13 +241,13 @@ const GROUND_SHADER = `
     + vec3(0.93, 0.0, 0.37) * (cos(wave) * 0.24 * fade * groundRipples);
   normal = normalize((viewMatrix * vec4(tiltBy(facing, rise), 0.0)).xyz);`;
 
-/** The ground is cut into squares like a map that is folded twice: 4 x 4 large squares of 768 m,
-    each of them 2 x 2 small squares of 384 m. Near the camera the small squares are drawn with
+/** The ground is cut into squares like a map that is folded twice: 4 x 4 large squares of 832 m,
+    each of them 2 x 2 small squares of 416 m. Near the camera the small squares are drawn with
     triangles of 4 or 8 m, farther away a large square with triangles of 16 m, and very far away
     a quarter of the ground with triangles of 32 m. So far parts need few triangles and few
     drawings. */
 const SMALL_CELLS = (GRID_COUNT - 1) / 8;                 // grid cells along a small square
-const NEAR_REACH = [300, 650, 1500];                      // up to here: 4 m, 8 m, 16 m triangles
+const NEAR_REACH = [260, 600, 1400];                      // up to here: 4 m, 8 m, 16 m triangles
 const SKIRT = 14;             // the edges of the squares hang down so far: no gaps between them
 
 /** The cave segments at the openings, for the ground: there it gets holes. Deeper inside, the
@@ -341,9 +337,9 @@ function buildGroundPiece(firstColumn, firstRow, cells, stride, steps, materials
     const gridColumn = firstColumn + column * stride;
     const gridRow = firstRow + row * stride;
     const corner = gridRow * GRID_COUNT + gridColumn;
-    places[point * 3] = gridColumn * GROUND_CELL - GROUND_SIZE / 2;
+    places[point * 3] = GROUND_WEST + gridColumn * GROUND_CELL;
     places[point * 3 + 1] = heightGrid[corner] - drop;
-    places[point * 3 + 2] = gridRow * GROUND_CELL - GROUND_SIZE / 2;
+    places[point * 3 + 2] = GROUND_NORTH + gridRow * GROUND_CELL;
     gridNormal(gridColumn, gridRow, stride, normal);
     normals[point * 3] = Math.round(normal.x * 127);
     normals[point * 3 + 1] = Math.round(normal.y * 127);
@@ -379,8 +375,8 @@ function buildGroundPiece(firstColumn, firstRow, cells, stride, steps, materials
   const normalAttribute = new THREE.BufferAttribute(normals, 3, true);
   const paintAttribute = new THREE.BufferAttribute(paint, 4, true);
   const size = cells * GROUND_CELL;
-  const middle = new THREE.Vector3((firstColumn + cells / 2) * GROUND_CELL - GROUND_SIZE / 2,
-    (highest + lowest) / 2, (firstRow + cells / 2) * GROUND_CELL - GROUND_SIZE / 2);
+  const middle = new THREE.Vector3(GROUND_WEST + (firstColumn + cells / 2) * GROUND_CELL,
+    (highest + lowest) / 2, GROUND_NORTH + (firstRow + cells / 2) * GROUND_CELL);
   const sphere = new THREE.Sphere(middle, Math.hypot(size / 2, size / 2,
     (highest - lowest) / 2 + SKIRT * stride));
   const meshes = steps.map((step) => {
@@ -457,8 +453,8 @@ function makeGroundMaterial(withHoles) {
 
 /** Is a cave opening in this square of the ground? */
 function hasCaveOpening(firstColumn, firstRow, cells) {
-  const left = firstColumn * GROUND_CELL - GROUND_SIZE / 2;
-  const top = firstRow * GROUND_CELL - GROUND_SIZE / 2;
+  const left = GROUND_WEST + firstColumn * GROUND_CELL;
+  const top = GROUND_NORTH + firstRow * GROUND_CELL;
   const size = cells * GROUND_CELL;
   const margin = 40;
   return FLAT_PLACES.some((flat) => flat.x > left - margin && flat.x < left + size + margin
@@ -601,12 +597,37 @@ class CaveShape {
 const crystalGlow = new THREE.Color();
 
 const ENTRANCE_LENGTH = 5;    // meters: here the tunnel goes through the hole in the ground
+const CAVE_SIDES = 20;        // squares along each ring
+const DOME_ROWS = 4;          // rows of squares in the round back wall of a closed cave
+const DOME_DEPTH = 0.7;       // how deep this back wall is, as a share of the width of the cave
 
-/** The rings around the middle line of a cave, about every 2 m: place, floor, width and roof,
-    the direction to the side, how much daylight there is, and isEntrance: near an opening. */
+/** The direction to the side at every point of a cave: at a bend halfway between those of both
+    segments, so that the tunnel bends evenly. */
+function sidesOfCave(points) {
+  const ways = [];
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const wayX = points[i + 1][0] - points[i][0];
+    const wayZ = points[i + 1][1] - points[i][1];
+    const length = Math.hypot(wayX, wayZ);
+    ways.push([wayX / length, wayZ / length]);
+  }
+  return points.map((point, i) => {
+    const before = ways[Math.max(0, i - 1)];
+    const after = ways[Math.min(ways.length - 1, i)];
+    const wayX = before[0] + after[0];
+    const wayZ = before[1] + after[1];
+    const length = Math.hypot(wayX, wayZ);
+    return [-wayZ / length, wayX / length];
+  });
+}
+
+/** The rings around the middle line of a cave, about every 2 m: place, how far along the cave,
+    floor, width and roof, the direction to the side, how much daylight there is, and isEntrance:
+    near an opening. */
 function ringsOfCave(cave) {
   const rings = [];
   const { points, floors } = withPortals(cave);
+  const sides = sidesOfCave(points);
   const total = cave.lengths.at(-1);
   let along = -PORTAL;
   for (let i = 0; i < points.length - 1; i += 1) {
@@ -618,10 +639,14 @@ function ringsOfCave(cave) {
     for (let step = 0; step <= last; step += 1) {
       const part = step / steps;
       const here = along + part * length;
+      const sideX = lerp(sides[i][0], sides[i + 1][0], part);
+      const sideZ = lerp(sides[i][1], sides[i + 1][1], part);
+      const long = Math.hypot(sideX, sideZ);
       rings.push({
-        x: lerp(ax, bx, part), z: lerp(az, bz, part), floor: lerp(floors[i], floors[i + 1], part),
+        x: lerp(ax, bx, part), z: lerp(az, bz, part), along: here,
+        floor: lerp(floors[i], floors[i + 1], part),
         width: lerp(aWidth, bWidth, part), roof: lerp(aRoof, bRoof, part),
-        sideX: -(bz - az) / length, sideZ: (bx - ax) / length, light: daylightIn(cave, here),
+        sideX: sideX / long, sideZ: sideZ / long, light: daylightIn(cave, here),
         isEntrance: here < ENTRANCE_LENGTH || (cave.isOpenAtEnd && here > total - ENTRANCE_LENGTH),
       });
     }
@@ -640,17 +665,20 @@ function caveWall(x, y, z) {
     + 0.12 * spaceNoise(x * 0.9, y * 0.9, z * 0.9, 6);
 }
 
-/** The place on the wall of a cave: angle from 0 at the floor on one side over the roof to PI at
-    the floor on the other side. */
+/** The same for a ring, at an angle from 0 at the floor on one side over the roof to PI at the
+    floor on the other side. */
+function roughnessOf(ring, angle) {
+  const side = -Math.cos(angle) * ring.width;
+  const up = Math.sin(angle) * ring.roof;
+  const rough = caveWall(ring.x + ring.sideX * side, ring.floor + up, ring.z + ring.sideZ * side);
+  return ring.isEntrance ? Math.min(rough, 0.97) : rough;      // it must fit through the hole there
+}
+
+/** The place on the wall of a cave at an angle. */
 function onCaveWall(ring, angle) {
-  let side = -Math.cos(angle) * ring.width;
-  let up = Math.sin(angle) * ring.roof;
-  let rough = caveWall(ring.x + ring.sideX * side, ring.floor + up, ring.z + ring.sideZ * side);
-  if (ring.isEntrance) {
-    rough = Math.min(rough, 0.97);        // it must fit through the hole in the ground
-  }
-  side *= rough;
-  up *= rough;
+  const rough = roughnessOf(ring, angle);
+  const side = -Math.cos(angle) * ring.width * rough;
+  const up = Math.sin(angle) * ring.roof * rough;
   return [ring.x + ring.sideX * side, ring.floor + up, ring.z + ring.sideZ * side];
 }
 
@@ -675,8 +703,9 @@ function addDripstone(shape, [x, y, z], radius, length, light) {
   }
 }
 
-/** Dripstones on the roof and at the foot of the walls, where nobody walks. */
-function addDripstones(shape, rings, random) {
+/** Dripstones on the roof and at the foot of the walls. Those on the floor are in her way, they
+    are added to the list solid for obstacles.js. */
+function addDripstones(shape, rings, random, solid) {
   rings.forEach((ring, number) => {
     if (ring.isEntrance || number < 5 || number > rings.length - 4) {
       return;
@@ -694,37 +723,41 @@ function addDripstones(shape, rings, random) {
     if (random() < 0.5) {
       const side = (random() < 0.5 ? -1 : 1) * ring.width * (0.8 + 0.1 * random());
       const length = 0.3 + 1.3 * random() ** 2;
-      addDripstone(shape, [ring.x + ring.sideX * side, ring.floor, ring.z + ring.sideZ * side],
-        0.14 + 0.16 * length, length, ring.light);
+      const [x, z] = [ring.x + ring.sideX * side, ring.z + ring.sideZ * side];
+      const radius = 0.14 + 0.16 * length;
+      addDripstone(shape, [x, ring.floor, z], radius, length, ring.light);
+      solid.push({ x, z, radius, bottom: ring.floor - 0.5, top: ring.floor + length });
     }
   });
 }
 
 /** A tunnel: rings around the middle line of the cave, a flat floor and a rough round roof with
     dripstones. A closed cave ends in a round wall. */
-function buildCave(cave, random) {
-  const AROUND = 20;                      // squares along each ring
+function buildCave(cave, random, solid) {
   const rings = ringsOfCave(cave);
+  cave.rings = rings;                     // for wallShare()
   const shape = new CaveShape();
   for (const ring of rings) {
-    for (let k = 0; k <= AROUND; k += 1) {
-      const [x, y, z] = onCaveWall(ring, Math.PI * (k / AROUND));
+    ring.rough = [];
+    for (let k = 0; k <= CAVE_SIDES; k += 1) {
+      ring.rough.push(roughnessOf(ring, Math.PI * (k / CAVE_SIDES)));
+      const [x, y, z] = onCaveWall(ring, Math.PI * (k / CAVE_SIDES));
       shape.addPoint(x, y, z, CAVE_ROCK, 0.7 + 0.6 * spaceNoise(x * 0.5, y * 0.5, z * 0.5, 9),
         ring.light);
     }
   }
   for (let r = 0; r < rings.length - 1; r += 1) {
-    for (let k = 0; k < AROUND; k += 1) {
-      const a = r * (AROUND + 1) + k;
-      const b = a + AROUND + 1;
+    for (let k = 0; k < CAVE_SIDES; k += 1) {
+      const a = r * (CAVE_SIDES + 1) + k;
+      const b = a + CAVE_SIDES + 1;
       shape.corners.push(a, a + 1, b, a + 1, b + 1, b);       // seen from inside
     }
   }
   if (!cave.isOpenAtEnd) {
-    closeCave(shape, rings, AROUND);
+    closeCave(shape, rings);
   }
   addCaveFloor(shape, rings, cave.isOpenAtEnd);
-  addDripstones(shape, rings, random);
+  addDripstones(shape, rings, random, solid);
   return shape.finish();
 }
 
@@ -735,9 +768,11 @@ function ringBelowGround(ring, next) {
     floor: ring.floor - 0.25 };
 }
 
+const UNDER_WALL = 1.08;      // the floor reaches so far below the walls: no gap at their feet
+
 /** The floor: a strip from wall to wall, darker at its edges. */
 function addCaveFloor(shape, tunnelRings, isOpenAtEnd) {
-  const PLACES = [-1.05, -0.6, 0, 0.6, 1.05];         // across the floor, 1 is at the wall
+  const PLACES = [-1, -0.6, 0, 0.6, 1];               // across the floor, 1 is below the wall
   const first = shape.lights.length;
   const rings = [ringBelowGround(tunnelRings[0], tunnelRings[1]), ...tunnelRings];
   if (isOpenAtEnd) {
@@ -745,10 +780,12 @@ function addCaveFloor(shape, tunnelRings, isOpenAtEnd) {
   }
   for (const ring of rings) {
     for (const place of PLACES) {
-      const x = ring.x + ring.sideX * place * ring.width;
-      const z = ring.z + ring.sideZ * place * ring.width;
-      const brightness = (Math.abs(place) > 1 ? 0.6 : 0.85)
-        + 0.3 * spaceNoise(x * 0.4, 0, z * 0.4, 4);
+      const isEdge = Math.abs(place) === 1;
+      const wall = place < 0 ? ring.rough[0] : ring.rough[CAVE_SIDES];
+      const across = place * ring.width * (isEdge ? wall * UNDER_WALL : 1);
+      const x = ring.x + ring.sideX * across;
+      const z = ring.z + ring.sideZ * across;
+      const brightness = (isEdge ? 0.6 : 0.85) + 0.3 * spaceNoise(x * 0.4, 0, z * 0.4, 4);
       shape.addPoint(x, ring.floor + 0.02, z, CAVE_FLOOR, brightness, ring.light);
     }
   }
@@ -762,42 +799,89 @@ function addCaveFloor(shape, tunnelRings, isOpenAtEnd) {
   }
 }
 
+/** How far the back wall of a closed cave is behind the last ring. row: from 0 at this ring to
+    DOME_ROWS at its deepest place. k: the number of the point on the ring. */
+function depthOfDome(last, row, k) {
+  const turn = (row / DOME_ROWS) * (Math.PI / 2);
+  return Math.sin(turn) * last.width * DOME_DEPTH * caveWall(last.x + k, row, last.z);
+}
+
 /** The back wall of a closed cave: a half dome from the last ring to a point behind it, and the
     floor below it. */
-function closeCave(shape, rings, around) {
+function closeCave(shape, rings) {
   const last = rings.at(-1);
   const inX = last.sideZ;                                 // the direction into the cave
   const inZ = -last.sideX;
-  const deep = last.width * 0.7;
-  const ROWS = 4;
-  let before = (rings.length - 1) * (around + 1);
-  for (let row = 1; row <= ROWS; row += 1) {
-    const turn = (row / ROWS) * (Math.PI / 2);
+  const placeAt = (side, up, back) => [last.x + last.sideX * side + inX * back, last.floor + up,
+    last.z + last.sideZ * side + inZ * back];
+  const addFloorPoint = (side, back) => shape.addPoint(...placeAt(side, 0.02, back), CAVE_FLOOR,
+    0.7, last.light);
+  let before = (rings.length - 1) * (CAVE_SIDES + 1);
+  let floorBefore = [addFloorPoint(-last.width * last.rough[0] * UNDER_WALL, 0),
+    addFloorPoint(last.width * last.rough[CAVE_SIDES] * UNDER_WALL, 0)];
+  for (let row = 1; row <= DOME_ROWS; row += 1) {
+    const turn = (row / DOME_ROWS) * (Math.PI / 2);
     const first = shape.lights.length;
-    for (let k = 0; k <= around; k += 1) {
-      const angle = Math.PI * (k / around);
-      const back = Math.sin(turn) * deep * caveWall(last.x + k, row, last.z);
+    for (let k = 0; k <= CAVE_SIDES; k += 1) {
+      const angle = Math.PI * (k / CAVE_SIDES);
       const side = -Math.cos(angle) * last.width * Math.cos(turn);
-      const up = Math.sin(angle) * last.roof * lerp(1, 0.35, row / ROWS) * Math.cos(turn * 0.8);
-      const x = last.x + last.sideX * side + inX * back;
-      const z = last.z + last.sideZ * side + inZ * back;
-      shape.addPoint(x, last.floor + up, z, CAVE_ROCK, 0.7 + 0.6 * spaceNoise(x * 0.5, up * 0.5,
-        z * 0.5, 9), last.light);
+      const up = Math.sin(angle) * last.roof * lerp(1, 0.35, row / DOME_ROWS)
+        * Math.cos(turn * 0.8);
+      const [x, y, z] = placeAt(side, up, depthOfDome(last, row, k));
+      shape.addPoint(x, y, z, CAVE_ROCK, 0.7 + 0.6 * spaceNoise(x * 0.5, up * 0.5, z * 0.5, 9),
+        last.light);
     }
-    for (let k = 0; k < around; k += 1) {
+    for (let k = 0; k < CAVE_SIDES; k += 1) {
       const a = before + k;
       const b = first + k;
       shape.corners.push(a, a + 1, b, a + 1, b + 1, b);
     }
     before = first;
+    // The floor reaches a little below the foot of the wall on both sides
+    const wide = last.width * Math.cos(turn) * UNDER_WALL;
+    const floorHere = [addFloorPoint(-wide, depthOfDome(last, row, 0) * UNDER_WALL),
+      addFloorPoint(wide, depthOfDome(last, row, CAVE_SIDES) * UNDER_WALL)];
+    shape.corners.push(floorBefore[0], floorHere[0], floorBefore[1], floorBefore[1], floorHere[0],
+      floorHere[1]);
+    floorBefore = floorHere;
   }
-  const corner = (side, back) => shape.addPoint(last.x + last.sideX * side + inX * back,
-    last.floor + 0.02, last.z + last.sideZ * side + inZ * back, CAVE_FLOOR, 0.7, last.light);
-  const a = corner(-last.width, 0);
-  const b = corner(last.width, 0);
-  const c = corner(-last.width * 0.5, deep);
-  const d = corner(last.width * 0.5, deep);
-  shape.corners.push(a, c, b, b, c, d);
+}
+
+/** Where a place in a cave is, seen from the middle of the floor: 0 there, 1 on the wall that one
+    sees, more behind it. inCave: see findInCave(). up: meters above the floor. */
+function wallShare(inCave, x, z, up) {
+  const { cave, segment, part } = inCave;
+  const { rings } = cave;
+  const along = lerp(cave.lengths[segment], cave.lengths[segment + 1], part);
+  // The two rings between which the place lies: ahead of the first one, not yet at the next one
+  const aheadOf = (ring) => (x - ring.x) * ring.sideZ - (z - ring.z) * ring.sideX;
+  let r = 0;
+  while (r < rings.length - 2 && rings[r + 1].along < along) {
+    r += 1;
+  }
+  while (r < rings.length - 2 && aheadOf(rings[r + 1]) > 0) {
+    r += 1;
+  }
+  while (r > 0 && aheadOf(rings[r]) < 0) {
+    r -= 1;
+  }
+  const [ring, next] = [rings[r], rings[r + 1]];
+  const ahead = aheadOf(ring);
+  const share = clamp(ahead / Math.max(0.001, ahead - aheadOf(next)), 0, 1);
+  const sideIn = (one) => ((x - one.x) * one.sideX + (z - one.z) * one.sideZ) / one.width;
+  const side = lerp(sideIn(ring), sideIn(next), share);
+  const high = Math.max(0, up) / lerp(ring.roof, next.roof, share);
+  // The wall in this direction, between the four points of the net around it
+  const place = (Math.atan2(high, -side) / Math.PI) * CAVE_SIDES;
+  const k = Math.min(CAVE_SIDES - 1, Math.floor(place));
+  const wallOf = ({ rough }) => lerp(rough[k], rough[k + 1], place - k);
+  const wall = lerp(wallOf(ring), wallOf(next), share);
+  // Behind the last ring of a closed cave is its round back wall
+  const behind = cave.isOpenAtEnd ? 0 : aheadOf(rings.at(-1));
+  if (behind > 0) {
+    return Math.hypot(side, high, behind / (0.84 * DOME_DEPTH * next.width)) / Math.min(wall, 1);
+  }
+  return Math.hypot(side, high) / wall;
 }
 
 /** The light of the lantern for the cave shader: where it is and how bright, see game.js. */
@@ -847,14 +931,26 @@ function makeCaveMaterial() {
   return material;
 }
 
+const CAVE_SEEN = 700;        // meters: from farther away nobody can look into a cave
+
+/** For every picture: only the caves with an opening near the camera are drawn. */
+function showCaves(group, place) {
+  group.children.forEach((mesh, number) => {
+    mesh.visible = FLAT_PLACES.some((flat) => flat.cave === CAVES[number]
+      && Math.hypot(flat.x - place.x, flat.z - place.z) < CAVE_SEEN);
+  });
+}
+
 function buildCaves() {
   const random = createRandom(42);
   const group = new THREE.Group();
   group.name = 'caves';
   const material = makeCaveMaterial();
+  const solid = [];
   for (const cave of CAVES) {
-    group.add(new THREE.Mesh(buildCave(cave, random), material));
+    group.add(new THREE.Mesh(buildCave(cave, random, solid), material));
   }
+  addObstacles(solid);
   return group;
 }
 

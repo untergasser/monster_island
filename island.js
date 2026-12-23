@@ -7,16 +7,29 @@
 'use strict';
 
 const ISLAND_RADIUS = 1240;   // without the bays and capes of the coast
-const GROUND_SIZE = 3072;     // the ground is a square of this size around the middle
+const GROUND_SIZE = 3328;     // the ground is a square of this size
+const GROUND_WEST = -1664;    // x of its west edge
+const GROUND_NORTH = -1964;   // z of its north edge: in the north the island reaches farther
 const GROUND_CELL = 4;        // one triangle pair of the ground is so wide
 const SEA_FLOOR = -40;
-const SNOW_LINE = 285;        // above it, snow lies where the ground is not too steep
-const TREE_LINE = 230;        // above it, no trees grow
+const SNOW_LINE = 262;        // above it, snow lies where the ground is not too steep
+const TREE_LINE = 222;        // above it, no trees grow
+
+/** The land in the north for the mountains: around a line from west to east at this z. */
+const NORTH_LAND = { west: 0, east: 690, z: -1070, radius: 710 };
+const ISLAND_MIDDLE = { x: 0, z: -310 };          // of the whole island, with that land
 
 const VOLCANO = { x: -640, z: -560, rim: 300, floor: 150, foot: 520, craterRadius: 115 };
 
-/** The ridge of the high mountains with snow, from west to east. */
-const SNOW_RANGE = [[-260, -930], [60, -860], [380, -770], [660, -620], [880, -380]];
+/** The peaks of the high mountains with snow: [x, z, height above the land]. From one to the next
+    goes a ridge. Together they lie like a horseshoe around the high plateau, from the west over the
+    north to the east. The south is open, there one walks up from the Bergsee. */
+const SNOW_RANGE = [[-190, -860, 215], [-90, -1140, 270], [170, -1310, 300], [460, -1335, 320],
+  [730, -1190, 300], [850, -910, 275], [915, -640, 225], [945, -410, 150]];
+
+/** The high plateau in the middle of the mountains: a wide meadow, almost flat, on which the
+    Neandertaler live. There is room for more monsters. */
+const HIGHLAND = { x: 310, z: -895, halfWidth: 270, halfDepth: 155, level: 172 };
 
 const DESERT = { x: -790, z: 330, radius: 470 };
 const JUNGLE = { x: 820, z: 330, radius: 480 };
@@ -52,16 +65,14 @@ const RIVER = [
   [840, 300], [905, 350], [975, 345], [1045, 300], [1110, 300], [1190, 320], [1290, 340],
 ];
 
-/** The flat field at the start, where all creatures walk in their own pens. The long side
-    goes from south to north. At its north end is a pool for the creatures of the sea. */
-const SHOWCASE = { x: 30, z: 975, halfWidth: 40, halfLength: 128, level: 6 };
-const SHOWCASE_POOL = { x: 30, z: 866, halfWidth: 36, halfLength: 13, level: 5.6, depth: 2.6 };
+/** The flat meadow at the start. */
+const START_FIELD = { x: 30, z: 1055, halfWidth: 46, halfLength: 48, level: 6 };
 
 /** The runway beside the start, high above the beach: a flat strip from west to east, on which
     the airplane starts and lands (plane.js). */
 const RUNWAY = { x: 190, z: 1143, halfWidth: 118, halfLength: 12, level: 14.4 };
 
-/** Where the player begins: at the south end of the field, looking north along it. */
+/** Where the player begins: at the south end of the meadow, looking north. */
 const START = { x: 30, z: 1095, heading: Math.PI };
 
 const LAGOON = { x: 560, z: 920, radius: 80, depth: -4 };
@@ -198,34 +209,32 @@ function distanceToLine(x, z, ax, az, bx, bz) {
   return Math.hypot(x - ax - part * dx, z - az - part * dz);
 }
 
-/** The point of a chain of points [x, z, ...] nearest to x, z: its distance, the number of the
-    segment, how far along the segment (0 to 1) and how far along the whole chain (0 to 1). */
-function nearestOnChain(x, z, points, from = 0, to = points.length - 1) {
-  let best = { distance: Infinity, segment: 0, part: 0, along: 0 };
-  for (let i = from; i < to; i += 1) {
-    const [ax, az] = points[i];
-    const [bx, bz] = points[i + 1];
-    const dx = bx - ax;
-    const dz = bz - az;
-    const part = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
-    const distance = Math.hypot(x - ax - part * dx, z - az - part * dz);
-    if (distance < best.distance) {
-      best = { distance, segment: i, part, along: (i + part) / (points.length - 1) };
-    }
-  }
-  return best;
-}
-
 
 // ----- Land, sea and the regions of the island -----
 
-/** 1 on land, 0 far out in the sea, with bays and capes. */
-function landShare(x, z) {
+/** The smaller one of two numbers, but with a round corner where they are equal: it begins where
+    they are so far apart. */
+function softMin(a, b, round) {
+  if (round <= 0) {
+    return Math.min(a, b);
+  }
+  const share = clamp(0.5 + (0.5 * (b - a)) / round, 0, 1);
+  return lerp(b, a, share) - round * share * (1 - share);
+}
+
+const softMax = (a, b, round) => -softMin(-a, -b, round);
+
+/** How many meters a place is behind the coast, negative in the sea, with bays and capes. The land
+    for the mountains is a second round piece in the north, which has grown together with the first
+    one. */
+function insideOfCoast(x, z) {
   const angle = Math.atan2(z, x);
   const shape = 90 * Math.sin(2 * angle + 0.6) + 60 * Math.sin(3 * angle + 2.1);
   const coast = 320 * (fractalNoise(x * 0.00175, z * 0.00175, 7, 3) - 0.5);
-  const distance = Math.hypot(x, z) + coast - shape;
-  return smoothstep(ISLAND_RADIUS + 100, ISLAND_RADIUS - 220, distance);
+  const toMiddle = Math.hypot(x, z) - shape;
+  const { west, east, z: northZ, radius } = NORTH_LAND;
+  const toNorth = Math.hypot(x - clamp(x, west, east), z - northZ) + ISLAND_RADIUS - radius;
+  return ISLAND_RADIUS - 150 - softMin(toMiddle, toNorth, 160) - coast;
 }
 
 /** 1 in the middle of a region, 0 outside, with a wavy border. */
@@ -240,11 +249,6 @@ function regionShare(region, x, z, seed) {
 
 const desertShare = (x, z) => regionShare(DESERT, x, z, 81);
 const jungleShare = (x, z) => regionShare(JUNGLE, x, z, 83);
-
-/** How far a point is from the ridge of the snowy mountains, and where along the ridge. */
-function nearSnowRange(x, z) {
-  return nearestOnChain(x, z, SNOW_RANGE);
-}
 
 /** Where the forest of the middle is: much in the west and north, patches elsewhere. Not in the
     desert or the jungle, which have their own plants. */
@@ -280,27 +284,79 @@ function volcanoHeight(x, z) {
   return distance < craterRadius ? inside : outside;
 }
 
-/** The snowy mountains: a broad massif along the ridge with branching crests and valleys,
-    highest in the middle of the range. */
-function mountainHeight(x, z) {
-  const { distance, along } = nearSnowRange(x, z);
-  if (distance > 600) {
-    return 0;
+const FLANK = 2.1;            // the mountains are so many times as wide as they are high
+const SADDLE = 55;            // meters: the ridge between two peaks is so much lower
+const PEAK = 38;              // meters: so far the tip of a peak stands out of its ridge ...
+const PEAK_WIDTH = 130;       // ... and so wide it is there, from its middle
+
+/** The bare shape of the snowy mountains: from every ridge the flanks fall evenly, so that one can
+    walk there almost everywhere. */
+function mountainShape(x, z) {
+  let height = 0;
+  for (let i = 0; i < SNOW_RANGE.length - 1; i += 1) {
+    const [ax, az, aTop] = SNOW_RANGE[i];
+    const [bx, bz, bTop] = SNOW_RANGE[i + 1];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const part = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+    const distance = Math.hypot(x - ax - part * dx, z - az - part * dz);
+    const top = lerp(aTop, bTop, part) - SADDLE * Math.sin(Math.PI * part) ** 2;
+    const share = 1 - distance / (FLANK * top);
+    if (share > 0) {
+      height = Math.max(height, top * Math.pow(share, 1.2));
+    }
   }
-  const wavy = distance + 150 * perlinNoise(x * 0.0024, z * 0.0024, 55);
-  const mask = smoothstep(430, 20, wavy);
-  if (mask === 0) {
-    return 0;
+  for (const [peakX, peakZ] of SNOW_RANGE) {
+    const share = 1 - Math.hypot(x - peakX, z - peakZ) / PEAK_WIDTH;
+    height += PEAK * Math.max(0, share) ** 1.2;
   }
-  const top = lerp(250, 470, Math.sin(Math.PI * clamp(along * 1.15 - 0.07, 0, 1)));
+  return height;
+}
+
+/** How many meters a place is outside of the edge of the high plateau, negative on it. */
+function outsideOfHighland(x, z) {
+  const dx = x - HIGHLAND.x;
+  const dz = z - HIGHLAND.z;
+  const reach = Math.hypot(dx / HIGHLAND.halfWidth, dz / HIGHLAND.halfDepth);     // 1 at its edge
+  const wave = 0.16 * perlinNoise(x * 0.008, z * 0.008, 57);
+  return (reach + wave - 1) * (Math.hypot(dx, dz) / Math.max(reach, 0.01));
+}
+
+/** The high plateau is almost flat. From its edge the land goes only gently up to the peaks and
+    down to the Bergsee. outside: meters from its edge, 0 on it. */
+function shapeHighland(height, x, z, outside) {
+  const level = HIGHLAND.level + 5 * perlinFractal(x * 0.009, z * 0.009, 58, 2);
+  const round = Math.min(40, outside * 0.4);
+  const highest = softMin(height, level + 0.8 * outside, round);
+  return softMax(highest, level - 0.45 * outside, round);
+}
+
+/** Puts the mountains with the high plateau on the land. inland: meters behind the coast. */
+function addMountains(height, x, z, inland) {
+  if (x < -720 || z > -60) {
+    return height;                        // far away from them
+  }
   // Bent coordinates, so that the ridges do not run straight
-  const warpX = x + 160 * perlinFractal(x * 0.0018, z * 0.0018, 51, 2);
-  const warpZ = z + 160 * perlinFractal(x * 0.0018, z * 0.0018, 52, 2);
-  const crests = ridgedFractal(warpX * 0.0026, warpZ * 0.0026, 3, 7);
-  const massif = mask * mask * (3 - 2 * mask);
-  // Ribs and gullies on the slopes
-  const ribs = ridgedFractal(warpX * 0.012, warpZ * 0.012, 7, 3) - 0.35;
-  return top * massif * (0.3 + 0.95 * crests * Math.sqrt(massif) + 0.07 * ribs * massif);
+  const bentX = x + 80 * perlinFractal(x * 0.0024, z * 0.0024, 51, 2);
+  const bentZ = z + 80 * perlinFractal(x * 0.0024, z * 0.0024, 52, 2);
+  const mountain = mountainShape(bentX, bentZ);
+  // Behind the coast they begin only gently
+  const gentle = softMin(height + mountain, 4 + 0.8 * softMax(0, inland + 50, 90), 40);
+  height = lerp(height, gentle, smoothstep(0, 50, mountain));
+  const outside = Math.max(0, outsideOfHighland(x, z));
+  if (outside < 500) {
+    height = shapeHighland(height, x, z, outside);
+  }
+  // Small valleys and ribs run down the flanks, but not over the plateau
+  const strength = smoothstep(0, 110, mountain) * smoothstep(0, 110, outside)
+    * smoothstep(0, 250, inland);
+  if (strength > 0) {
+    const valleys = perlinFractal(bentX * 0.0048, bentZ * 0.0048, 3, 2);
+    const ribs = ridgedFractal(bentX * 0.011, bentZ * 0.011, 7, 2) - 0.5;
+    const bumps = perlinFractal(x * 0.032, z * 0.032, 9, 2);
+    height += strength * (24 * valleys + 11 * ribs + 2.5 * bumps);
+  }
+  return height;
 }
 
 /** Dunes in the desert: long waves across the wind from the west, gentle on the side of the
@@ -352,24 +408,25 @@ function plateauHeight(x, z) {
   return PLATEAU.height * smoothstep(edge + soft, edge - soft, distance);
 }
 
-/** The natural ground, before lakes, the river, the field and the caves change it. */
+/** The natural ground, before lakes, the river, the runway and the caves change it. */
 function naturalHeight(x, z) {
-  const land = landShare(x, z);
+  const inland = insideOfCoast(x, z);
+  const land = smoothstep(-250, 70, inland);
   if (land === 0 && Math.hypot(x - VOLCANO.x, z - VOLCANO.z) > VOLCANO.foot) {
     return SEA_FLOOR;                     // far out in the sea
   }
   const desert = desertShare(x, z);
   const jungle = jungleShare(x, z);
   let height = lerp(SEA_FLOOR, 3, land);
-  // The land rises slowly toward the mountains in the north
-  height += land * 55 * smoothstep(500, -700, z) * (1 - desert);
+  // The land rises slowly toward the mountains in the north, and behind them it falls to the sea
+  height += land * 55 * smoothstep(500, -700, z) * smoothstep(-1800, -1150, z) * (1 - desert);
   const hills = 0.5 + 0.5 * perlinFractal(x * 0.0035, z * 0.0035, 11, 5);
   height += land * 34 * hills * (1 - 0.7 * desert) * (1 - 0.65 * jungle);
   if (desert > 0) {
     height += land * desert * (duneHeight(x, z) + mesaHeight(x, z));
   }
-  height += land * mountainHeight(x, z);
   height += land * plateauHeight(x, z);
+  height = addMountains(height, x, z, inland);
 
   // A round hill in the west for a cave
   const hill = Math.hypot(x - CAVE_HILL.x, z - CAVE_HILL.z);
@@ -610,7 +667,7 @@ function cutRiverBed(height, river) {
 }
 
 
-// ----- The field at the start -----
+// ----- The meadow at the start and the runway -----
 
 /** How far a point is inside a rectangle with round corners: negative inside. */
 function outsideOfBox(x, z, box, round) {
@@ -630,19 +687,9 @@ function isInFlightWay(x, z) {
   return Math.abs(x - RUNWAY.x) < RUNWAY.halfWidth + 110 && Math.abs(z - RUNWAY.z) < 22;
 }
 
-/** The field is flat, with a pool at its north end. */
-function shapeShowcase(height, x, z) {
-  const outside = outsideOfBox(x, z, SHOWCASE, 12);
-  if (outside > 60) {
-    return height;
-  }
-  height = lerp(height, SHOWCASE.level, smoothstep(60, 2, outside));
-  const pool = outsideOfBox(x, z, SHOWCASE_POOL, 4);
-  if (pool < 1.5) {
-    const inside = clamp(-pool / 3, 0, 1);
-    height = SHOWCASE_POOL.level - 0.5 - SHOWCASE_POOL.depth * smoothstep(0, 1, inside);
-  }
-  return height;
+/** The meadow at the start is flat. */
+function shapeStartField(height, x, z) {
+  return lerp(height, START_FIELD.level, smoothstep(60, 2, outsideOfBox(x, z, START_FIELD, 30)));
 }
 
 
@@ -662,8 +709,8 @@ function lakeAt(x, z) {
   return null;
 }
 
-/** The height of the water surface at x, z: of a lake, the river, the pool or the sea. Where the
-    ground is higher, there is no water. */
+/** The height of the water surface at x, z: of a lake, the river or the sea. Where the ground is
+    higher, there is no water. */
 function waterLevel(x, z) {
   const lake = lakeAt(x, z);
   if (lake !== null) {
@@ -672,9 +719,6 @@ function waterLevel(x, z) {
   const river = riverAt(x, z);
   if (river !== null && river.distance < river.width / 2 + 3) {
     return river.level;
-  }
-  if (outsideOfBox(x, z, SHOWCASE_POOL, 4) < 2) {
-    return SHOWCASE_POOL.level;
   }
   return 0;
 }
@@ -722,13 +766,13 @@ const CAVES = [
 const ROCK_LENGTH = 40;       // so far a rock wall covers the start of every cave
 const PORTAL = 4;             // the tunnel reaches this far out of the rock, see withPortals()
 
-/** The ground before the caves are dug: lakes, river and field included. */
+/** The ground before the caves are dug: lakes, river, meadow and runway included. */
 function landscapeHeight(x, z) {
   const river = riverAt(x, z);
   let height = shapeLakes(naturalHeight(x, z), x, z);
   height = shapeRiverValley(height, river, x, z);
   height = cutRiverBed(height, river);
-  return shapeRunway(shapeShowcase(height, x, z), x, z);
+  return shapeRunway(shapeStartField(height, x, z), x, z);
 }
 
 /** Floor heights: closed caves go down a little, the tunnel rises evenly to its other end. */
@@ -866,8 +910,8 @@ function measureGround() {
   const heights = new Float32Array(GRID_COUNT * GRID_COUNT);
   for (let row = 0; row < GRID_COUNT; row += 1) {
     for (let column = 0; column < GRID_COUNT; column += 1) {
-      const x = column * GROUND_CELL - GROUND_SIZE / 2;
-      const z = row * GROUND_CELL - GROUND_SIZE / 2;
+      const x = GROUND_WEST + column * GROUND_CELL;
+      const z = GROUND_NORTH + row * GROUND_CELL;
       heights[row * GRID_COUNT + column] = exactHeight(x, z);
     }
   }
@@ -877,8 +921,8 @@ function measureGround() {
 
 /** The height of the ground as it is drawn: on the triangle between the corners around x, z. */
 function surfaceHeight(x, z) {
-  const gridX = (x + GROUND_SIZE / 2) / GROUND_CELL;
-  const gridZ = (z + GROUND_SIZE / 2) / GROUND_CELL;
+  const gridX = (x - GROUND_WEST) / GROUND_CELL;
+  const gridZ = (z - GROUND_NORTH) / GROUND_CELL;
   const column = clamp(Math.floor(gridX), 0, GRID_COUNT - 2);
   const row = clamp(Math.floor(gridZ), 0, GRID_COUNT - 2);
   const across = clamp(gridX - column, 0, 1);       // from 0 to 1 inside the square
@@ -971,12 +1015,11 @@ function floorAt(x, y, z) {
 // For the tools, which run with Node.js and not in a browser
 if (typeof module !== 'undefined') {
   module.exports = {
-    ISLAND_RADIUS, GROUND_SIZE, GROUND_CELL, VOLCANO, LAGOON, CAVE_HILL, CAVES, PORTAL, LAKES,
-    PLATEAU,
-    RIVER, RUNWAY, SHOWCASE, SHOWCASE_POOL, START, DESERT, JUNGLE, SNOW_RANGE, MESAS, SNOW_LINE,
-    TREE_LINE, groundHeight, exactHeight, naturalHeight, landscapeHeight, steepness, findInCave,
-    floorAt, withPortals, landShare, forestShare, desertShare, jungleShare, waterLevel, riverAt,
-    lakeAt, measureGround, surfaceHeight, createRandom, smoothstep, clamp, lerp, fractalNoise,
-    hash,
+    ISLAND_RADIUS, ISLAND_MIDDLE, GROUND_SIZE, GROUND_WEST, GROUND_NORTH, GROUND_CELL, VOLCANO,
+    LAGOON, CAVE_HILL, CAVES, PORTAL, LAKES, PLATEAU, HIGHLAND, RIVER, RUNWAY, START_FIELD, START,
+    DESERT, JUNGLE, SNOW_RANGE, MESAS, SNOW_LINE, TREE_LINE, groundHeight, exactHeight,
+    naturalHeight, landscapeHeight, steepness, findInCave, floorAt, withPortals, insideOfCoast,
+    outsideOfHighland, forestShare, desertShare, jungleShare, waterLevel, riverAt, lakeAt,
+    measureGround, surfaceHeight, createRandom, smoothstep, clamp, lerp, fractalNoise, hash,
   };
 }

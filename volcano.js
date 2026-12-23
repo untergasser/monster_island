@@ -255,7 +255,8 @@ function landLump(data, lump, ground) {
     addPuff(data, { x: lump.x, y: ground + 1, z: lump.z, rise: 2, size: lump.size * 1.6, grows: 1.8,
       life: 3, dark: 0.45, strength: 0.5 });
   }
-  lump.obstacle = { x: lump.x, z: lump.z, radius: lump.size * 0.9, top: lump.y + lump.size * 0.6 };
+  lump.obstacle = { x: lump.x, z: lump.z, radius: lump.size * 1.05,
+    top: lump.y + lump.size * 0.8 };
   obstacles.moving.push(lump.obstacle);
   const distance = Math.hypot(lump.x - player.x, lump.z - player.z);
   data.shake = Math.max(data.shake, 0.5 * smoothstep(120, 10, distance) * lump.size);

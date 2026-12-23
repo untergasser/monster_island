@@ -155,6 +155,21 @@ body {
   opacity: 1;
 }
 
+/* Tinti has squirted ink into her face: black at once, afterwards it runs off */
+#ink {
+  position: fixed;
+  inset: 0;
+  background: #06030c;
+  opacity: 0;
+  transition: opacity 0.7s;
+  pointer-events: none;
+}
+
+.inked #ink {
+  opacity: 1;
+  transition: opacity 0.08s;
+}
+
 
 /* ----- Touch: stick and jump button ----- */
 #stick {
@@ -222,7 +237,7 @@ body {
   fill: currentColor;
 }
 
-/* The sword button above the jump button, only while she has a sword */
+/* The sword button above the jump button, only while she has a sword. In the airplane it fires */
 #strike {
   position: fixed;
   right: 34px;
@@ -237,12 +252,18 @@ body {
   touch-action: none;
 }
 
-.touch.has-sword #strike {
+.touch.has-sword #strike,
+.touch.flying #strike {
   display: block;
 }
 
+.flying #strike .sword,
+body:not(.flying) #strike .fire {
+  display: none;
+}
+
 /* The button to fly lower beside the jump button, which then flies higher. There is nothing to
-   throw or to strike in the airplane */
+   throw in the airplane */
 #sink {
   position: fixed;
   right: 124px;
@@ -261,8 +282,7 @@ body {
   display: block;
 }
 
-.touch.flying #throw,
-.touch.flying #strike {
+.touch.flying #throw {
   display: none;
 }
 

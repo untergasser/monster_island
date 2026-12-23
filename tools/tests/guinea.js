@@ -1,6 +1,6 @@
 /*
  * The guinea pigs: fed with a dandelion they follow the player, the monsters attack them first, and
- * the Flugsaurier carry them away (guinea.js).
+ * the Flugsaurier carry them away to their nests (guinea.js, pterosaur.js).
  */
 'use strict';
 
@@ -68,8 +68,13 @@ module.exports = async (browser, check) => {
     return prey.y - groundHeight(prey.x, prey.z);
   });
   check('the guinea pig hangs in its claws', height > 2, `${height.toFixed(1)} m above the ground`);
-  const isGone = await browser.playUntil(() => tester.hunter.hunt.prey.isHidden === true, 15);
-  check('it carries it away', isGone);
-  const circles = await browser.playUntil(() => tester.hunter.hunt.state === 'circling', 60);
+  const isGone = await browser.playUntil(() => tester.hunter.hunt.prey.isHidden === true, 200);
+  const wayFromNest = await browser.run(() => {
+    const { x, z, hunt: { nest } } = tester.hunter;
+    return Math.hypot(x - nest.x, z - nest.z);
+  });
+  check('it carries it away to its nest', isGone && wayFromNest < 2,
+    `${wayFromNest.toFixed(1)} m from it`);
+  const circles = await browser.playUntil(() => tester.hunter.hunt.state === 'circling', 250);
   check('then it circles in the sky again', circles);
 };

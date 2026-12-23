@@ -142,11 +142,11 @@ function spiderAttacks(creature, seconds, time) {
     creature.isInvisible = false;
     return;
   }
-  turnToward(creature, Math.atan2(dx, dz), seconds * 8);
+  const isFacing = turnToTarget(creature, victim, seconds, 8);
   if (distance < SPIDER_BITE) {
     creature.speed = 0;
     creature.huntTime = 0;
-    if (time >= spider.nextBite) {
+    if (isFacing && time >= spider.nextBite) {
       hitTarget(victim, time, 'spiderBite');
       spider.nextBite = time + SPIDER_PAUSE;
     }

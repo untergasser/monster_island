@@ -21,8 +21,8 @@ function mapColor(x, z) {
     return mix(MAP_COLORS.shallow, MAP_COLORS.deep, smoothstep(0, 18, -height));
   }
   // The color of the ground at the nearest corner, see paintGround() in world.js
-  const column = Math.round((x + GROUND_SIZE / 2) / GROUND_CELL);
-  const row = Math.round((z + GROUND_SIZE / 2) / GROUND_CELL);
+  const column = Math.round((x - GROUND_WEST) / GROUND_CELL);
+  const row = Math.round((z - GROUND_NORTH) / GROUND_CELL);
   const corner = (row * GRID_COUNT + column) * 4;
   const color = Array.from(groundPaint.paint.subarray(corner, corner + 3));
   // A little shadow on slopes that face away from the light in the northwest
@@ -39,8 +39,8 @@ function paintMapBase() {
   const picture = pen.createImageData(MAP_PIXELS, MAP_PIXELS);
   for (let row = 0; row < MAP_PIXELS; row += 1) {
     for (let column = 0; column < MAP_PIXELS; column += 1) {
-      const x = ((column + 0.5) / MAP_PIXELS - 0.5) * GROUND_SIZE;
-      const z = ((row + 0.5) / MAP_PIXELS - 0.5) * GROUND_SIZE;
+      const x = GROUND_WEST + ((column + 0.5) / MAP_PIXELS) * GROUND_SIZE;
+      const z = GROUND_NORTH + ((row + 0.5) / MAP_PIXELS) * GROUND_SIZE;
       const color = mapColor(x, z);
       picture.data.set([...color.map(Math.round), 255], (row * MAP_PIXELS + column) * 4);
     }
@@ -75,7 +75,7 @@ function paintMapBase() {
 
 /** Map pixel of a place on the island. */
 function toMap(x, z, size) {
-  return [(x / GROUND_SIZE + 0.5) * size, (z / GROUND_SIZE + 0.5) * size];
+  return [((x - GROUND_WEST) / GROUND_SIZE) * size, ((z - GROUND_NORTH) / GROUND_SIZE) * size];
 }
 
 /** The airplane from above: a body, two wings and a tail, in the direction in which it flies. */
@@ -99,7 +99,23 @@ function drawPlaneSign(pen, px, py, heading, size) {
   pen.restore();
 }
 
-/** creatures: [{ x, z, color, isBig, isPlane, heading }] for the dots. */
+/** A small sword that stands upright: a dark blade and a yellow handle with a guard. */
+function drawSwordSign(pen, px, py, size) {
+  const unit = size / 130;
+  pen.lineCap = 'round';
+  for (const [color, fromX, fromY, toX, toY, width] of [['#ffffff', 0, -3, 0, 2.6, 2.6],
+    ['#ffffff', -1.3, 1, 1.3, 1, 2.2], ['#26242c', 0, -3, 0, 0.6, 1.3],
+    ['#f0a800', 0, 1, 0, 2.6, 1.1], ['#f0a800', -1.3, 1, 1.3, 1, 1.1]]) {
+    pen.strokeStyle = color;
+    pen.lineWidth = width * unit;
+    pen.beginPath();
+    pen.moveTo(px + fromX * unit, py + fromY * unit);
+    pen.lineTo(px + toX * unit, py + toY * unit);
+    pen.stroke();
+  }
+}
+
+/** creatures: [{ x, z, color, isBig, isPlane, isSword, heading }] for the dots. */
 function drawMap(creatures) {
   const canvas = document.getElementById('map');
   const pen = canvas.getContext('2d');
@@ -108,10 +124,14 @@ function drawMap(creatures) {
     mapState.base = paintMapBase();
   }
   pen.drawImage(mapState.base, 0, 0, size, size);
-  for (const { x, z, color, isBig, isPlane, heading } of creatures) {
+  for (const { x, z, color, isBig, isPlane, isSword, heading } of creatures) {
     const [px, py] = toMap(x, z, size);
     if (isPlane) {
       drawPlaneSign(pen, px, py, heading, size);
+      continue;
+    }
+    if (isSword) {
+      drawSwordSign(pen, px, py, size);
       continue;
     }
     pen.fillStyle = color;

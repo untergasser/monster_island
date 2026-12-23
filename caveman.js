@@ -1,5 +1,5 @@
 /*
- * The Neandertaler live in and around the caves and in the icy mountains. A Neandertaler with
+ * The Neandertaler live in and around the caves and on the high plateau. A Neandertaler with
  * his spear throws it at the player when she comes near. It flies in an arc to where she stood,
  * so that she can easily dodge it by walking on; a hit costs a heart. Without his spear he is
  * harmless, until he has fetched a new one, which takes two minutes. Their bodies are built in
@@ -31,31 +31,18 @@ function buildSpears() {
 
 const spears = buildSpears();
 
-/** A snowy place in the mountains, not too steep, far enough from the others. */
-function icyPlace(others) {
-  for (let tries = 0; tries < 4000; tries += 1) {
-    const [x0, z0] = SNOW_RANGE[Math.floor(cavemanRandom() * SNOW_RANGE.length)];
-    const x = x0 + (cavemanRandom() - 0.5) * 500;
-    const z = z0 + (cavemanRandom() - 0.5) * 500;
-    const isSnowy = groundHeight(x, z) > SNOW_LINE - 30 && onLand(x, z, 0.4);
-    if (isSnowy && others.every((other) => Math.hypot(other.x - x, other.z - z) > 150)) {
-      return { x, z };
-    }
-  }
-  return { x: SNOW_RANGE[2][0], z: SNOW_RANGE[2][1] + 200 };
-}
+const plateauHomes = [];
 
-const icyHomes = [];
-
-/** The first ones live at the caves, one at each, the others in the icy mountains. */
+/** The first ones live at the caves, one at each, the others on the high plateau. */
 function findCavemanHome(creature, number) {
   let home = null;
   if (number < CAVES.length) {
     const door = doorOf(CAVES[number]);
     home = { x: door.x, z: door.z, cave: CAVES[number], reach: 40 };
   } else {
-    const place = icyPlace(icyHomes);
-    icyHomes.push(place);
+    const area = [HIGHLAND.x, HIGHLAND.z, HIGHLAND.halfWidth];
+    const place = findHome(cavemanRandom, onHighland, plateauHomes, 100, area);
+    plateauHomes.push(place);
     home = { ...place, cave: null, reach: 70 };
   }
   creature.caveman = { home, spearBackAt: 0, aimLeft: 0, aim: null, goalX: home.x,
@@ -77,28 +64,29 @@ function isInHisPlace(creature) {
   return player.cave === null;
 }
 
-/** He raises his spear toward where she stood, and then throws it. */
+/** He turns toward where she stood, raises his spear, and then throws it. */
 function aimAndThrow(creature, seconds, time) {
   const man = creature.caveman;
   man.aimLeft -= seconds;
   creature.speed = lerp(creature.speed, 0, Math.min(1, seconds * 8));
-  turnToward(creature, Math.atan2(man.aim.x - creature.x, man.aim.z - creature.z), seconds * 6);
-  if (man.aimLeft > 0) {
+  const isFacing = turnToTarget(creature, man.aim, seconds, 6);
+  if (man.aimLeft > 0 || !isFacing) {
     return;
   }
-  throwSpear(creature, man.aim, false);
+  throwSpear(creature, man.aim);
+  man.aim = null;
   man.spearBackAt = time + NEW_SPEAR;
 }
 
-/** A spear flies from his raised hand toward a place. isHarmless: on the field, it hits nobody. */
-function throwSpear(creature, to, isHarmless) {
+/** A spear flies from his raised hand toward a place. */
+function throwSpear(creature, to) {
   const [x, y, z] = pointOf(creature, 0.5, 2.1, 0.2);
   const from = { x, y, z };
   const list = spears.userData.list;
   if (list.length >= 16) {
     list.shift();
   }
-  const spear = { ...from, ...arcSpeeds(from, to, SPEAR_SPEED), stuck: -1, isHarmless,
+  const spear = { ...from, ...arcSpeeds(from, to, SPEAR_SPEED), stuck: -1,
     turn: new THREE.Quaternion() };
   pointSpear(spear);
   list.push(spear);
@@ -136,9 +124,15 @@ function followCave(creature, seconds) {
   const wanted = Math.abs(left) < 0.2 ? 0 : creature.kind.speed;
   creature.speed = lerp(creature.speed, wanted, Math.min(1, seconds * 4));
   const step = Math.min(Math.abs(left), creature.speed * seconds) * Math.sign(left);
+  const { x, y, z } = creature;
   man.along += step;
   const spot = caveSpot(man.home.cave, man.along);
   Object.assign(creature, { x: spot.x, z: spot.z, y: spot.floor, cave: man.home.cave });
+  if (walksIntoPlayer(creature, x, z)) {
+    man.along -= step;
+    Object.assign(creature, { x, y, z, speed: 0 });
+    return;
+  }
   creature.stride += Math.abs(step);
   if (wanted > 0) {
     turnToward(creature, Math.atan2(spot.alongX * Math.sign(left), spot.alongZ * Math.sign(left)),
@@ -202,7 +196,7 @@ function moveCaveman(creature, seconds, time) {
   if (!creature.hasSpear && time >= man.spearBackAt) {
     creature.hasSpear = true;                        // he has fetched a new one
   }
-  if (man.aimLeft > 0) {
+  if (man.aim !== null) {
     aimAndThrow(creature, seconds, time);
     return;
   }
@@ -219,7 +213,7 @@ function moveCaveman(creature, seconds, time) {
 WAYS.caveman = moveCaveman;
 RETURNS.caveman = (creature) => {
   const { home } = creature.caveman;
-  Object.assign(creature.caveman, { isInside: false, wantsInside: false, aimLeft: 0, timer: 0 });
+  Object.assign(creature.caveman, { isInside: false, wantsInside: false, aim: null, timer: 0 });
   Object.assign(creature, { x: home.x, z: home.z, y: groundHeight(home.x, home.z), cave: null,
     hasSpear: true });
 };
@@ -257,7 +251,7 @@ function moveSpears(seconds, time) {
       spear.x += spear.speedX * seconds;
       spear.y += spear.speedY * seconds;
       spear.z += spear.speedZ * seconds;
-      const victim = spear.isHarmless ? null : hitBySpear(spear, from);
+      const victim = hitBySpear(spear, from);
       if (victim !== null) {
         hitTarget(victim, time, 'spear');
         continue;
@@ -281,19 +275,4 @@ function moveSpears(seconds, time) {
   });
   spears.count = kept.length;
   spears.instanceMatrix.needsUpdate = true;
-}
-
-/** The Neandertaler of the field shows his throw at the end of his way: a harmless spear, and
-    there he gets a new one soon, so that one can see it again. */
-function showSpear(creature, seconds, time) {
-  creature.throwing = Math.max(0, (creature.throwing ?? 0) - seconds / 0.4);
-  creature.spearBackAt = creature.spearBackAt ?? 0;
-  if (creature.hasSpear === false && time >= creature.spearBackAt) {
-    creature.hasSpear = true;
-  }
-  if (creature.speed < 0.3 && creature.hasSpear !== false) {
-    const goal = pointOf(creature, 0, 0, 10);
-    throwSpear(creature, { x: goal[0], y: groundHeight(goal[0], goal[2]), z: goal[2] }, true);
-    creature.spearBackAt = time + 12;
-  }
 }

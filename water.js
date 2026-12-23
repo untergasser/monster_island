@@ -1,8 +1,8 @@
 /*
- * The water: the sea around the island, the lakes, the river with its waterfall and the pool on
- * the field at the start. Where the water is comes from island.js. Every water surface is lighter
- * where it is shallow, foams at the shore, mirrors the sky and glitters in the sun. The surfaces
- * are flat: their waves are a picture that moves over them in two directions at once.
+ * The water: the sea around the island, the lakes and the river with its waterfall. Where the
+ * water is comes from island.js. Every water surface is lighter where it is shallow, foams at the
+ * shore, mirrors the sky and glitters in the sun. The surfaces are flat: their waves are a picture
+ * that moves over them in two directions at once.
  */
 'use strict';
 
@@ -76,6 +76,8 @@ const WATER_COLOR_SHADER = `
       * smoothstep(0.35, 0.6, small.z);
     float edge = (0.3 + 0.3 * small.z) * mix(0.45, 1.0, clear);
     foam = max(foam, 1.0 - smoothstep(-0.1, edge, depth));
+    // Far away the foam is thinner than a pixel and would flicker, so it fades
+    foam *= 1.0 - smoothstep(70.0, 220.0, distance);
 
     // White water in a fast river
     float streak = smoothstep(0.35, 0.75, 0.6 * large.z + 0.4 * small.z);
@@ -120,8 +122,8 @@ function buildHeightPicture() {
   const data = new Uint8Array(size * size * 4);
   for (let row = 0; row < size; row += 1) {
     for (let column = 0; column < size; column += 1) {
-      const x = ((column + 0.5) / size - 0.5) * GROUND_SIZE;
-      const z = ((row + 0.5) / size - 0.5) * GROUND_SIZE;
+      const x = GROUND_WEST + ((column + 0.5) / size) * GROUND_SIZE;
+      const z = GROUND_NORTH + ((row + 0.5) / size) * GROUND_SIZE;
       const depth = clamp(-groundHeight(x, z), -10, 40);   // below the surface of the sea
       const value = Math.round(((depth + 10) / 50) * 255);
       data.set([value, value, value, 255], (row * size + column) * 4);
@@ -151,7 +153,8 @@ function buildSea(uniforms) {
     transparent: true,
     depthWrite: false,
     uniforms: { ...uniforms, heights: { value: buildHeightPicture() },
-      groundSize: { value: GROUND_SIZE } },
+      groundSize: { value: GROUND_SIZE },
+      groundCorner: { value: new THREE.Vector2(GROUND_WEST, GROUND_NORTH) } },
     vertexShader: `
       varying vec3 seaPlace;
       void main() {
@@ -162,10 +165,11 @@ function buildSea(uniforms) {
     fragmentShader: `
       uniform sampler2D heights;
       uniform float groundSize;
+      uniform vec2 groundCorner;
       varying vec3 seaPlace;
       ${WATER_COLOR_SHADER}
       void main() {
-        vec2 spot = seaPlace.xz / groundSize + 0.5;
+        vec2 spot = (seaPlace.xz - groundCorner) / groundSize;
         float depth = 40.0;
         if (spot.x > 0.0 && spot.x < 1.0 && spot.y > 0.0 && spot.y < 1.0) {
           depth = texture2D(heights, spot).r * 50.0 - 10.0;
@@ -180,7 +184,7 @@ function buildSea(uniforms) {
   return sea;
 }
 
-/** The shader of lakes, the river and the pool: what it needs comes with every point, see
+/** The shader of the lakes and the river: what it needs comes with every point, see
     addWaterPoint(). */
 function makeInlandWaterMaterial(uniforms) {
   return new THREE.ShaderMaterial({
@@ -344,27 +348,6 @@ function buildRiver(material) {
   return river;
 }
 
-/** The pool on the field: a square of points at the height of its water. */
-function buildPool(material) {
-  const pool = SHOWCASE_POOL;
-  const columns = Math.ceil((pool.halfWidth * 2 + 8) / 2);
-  const rows = Math.ceil((pool.halfLength * 2 + 8) / 2);
-  const points = newWaterPoints();
-  const corners = [];
-  for (let row = 0; row <= rows; row += 1) {
-    for (let column = 0; column <= columns; column += 1) {
-      addWaterPoint(points, pool.x - pool.halfWidth - 4 + column * 2, pool.level,
-        pool.z - pool.halfLength - 4 + row * 2);
-      if (row < rows && column < columns) {
-        const a = row * (columns + 1) + column;
-        const b = a + columns + 1;
-        corners.push(a, b, a + 1, a + 1, b, b + 1);
-      }
-    }
-  }
-  return finishWater(points, corners, material);
-}
-
 /** All water together. Its uniforms and the sea are in userData, see moveWater(). */
 function buildWater(fog) {
   const uniforms = waterUniforms(fog);
@@ -376,7 +359,7 @@ function buildWater(fog) {
   for (const lake of LAKES) {
     group.add(buildLake(lake, material));
   }
-  group.add(buildRiver(material), buildPool(material));
+  group.add(buildRiver(material));
   Object.assign(group.userData, { uniforms, sea });
   return group;
 }

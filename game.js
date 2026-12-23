@@ -26,15 +26,15 @@ const ground = buildGround();
 const caves = buildCaves();
 const water = buildWater(scene.fog);
 const sky = buildSky(scene.fog);
+const nests = buildNests();
 const nature = buildNature();
 const volcano = buildVolcano();
-scene.add(ground, caves, water, sky, nature, volcano, shots, weather, meatPieces, spears, webs,
-  dandelions, shadows, buildRunway());
+scene.add(ground, caves, water, sky, nests, nature, volcano, shots, weather, meatPieces, spears,
+  webs, dandelions, shadows, buildRunway());
 placePlayer(scene);
 makeCreatures();
 scatterMeat();
 scatterDandelions();
-const showcase = buildShowcase(scene);
 
 const game = { isRunning: false, isPaused: false, time: 0, frame: 0, caveLight: 0, farSight: 0,
   lastCave: null };
@@ -123,6 +123,16 @@ function showPlaceName(name) {
   }
 }
 
+/** What to press, in a few words: for keys, for a touch screen or for a game controller. */
+function tellWhatToPress(forKeys, forTouch, forGamepad) {
+  if (gamepad.isInUse) {
+    showPlaceName(forGamepad);
+    return;
+  }
+  const isTouch = document.body.classList.contains('touch');
+  showPlaceName(isTouch ? forTouch : forKeys);
+}
+
 function showHearts() {
   const box = byId('hearts');
   if (box.childElementCount !== 5) {
@@ -155,16 +165,16 @@ function drawFrame(seconds) {
   clearShadows();
   animatePlayer(game.time);
   moveCreatures(seconds, game.time, game.frame);
-  moveShowcase(showcase, seconds, game.time);
   finishShadows();
   moveShots(seconds, game.time);
   moveSpears(seconds, game.time);
   moveMeat(seconds, game.time);
-  pickUpSwords(game.time);
+  takeSwords(game.time);
   moveDandelions(game.time);
   document.body.classList.toggle('has-meat', player.meat > 0);
   document.body.classList.toggle('has-sword', player.hasSword);
   document.body.classList.toggle('flying', player.plane !== null);
+  document.body.classList.toggle('inked', game.time < player.inkedUntil);
   moveVolcano(volcano, seconds, game.time);
   moveCamera(camera, seconds, step);
   shakeCamera(camera, volcano);
@@ -174,6 +184,7 @@ function drawFrame(seconds) {
   moveWater(water, game.time, camera.position);
   sky.position.copy(camera.position);
   updateGround(ground, camera.position);
+  showCaves(caves, camera.position);
   moveNature(nature, seconds, camera.position, flightHeight() > GRASS_SEEN);
   if (game.frame % 6 === 0) {
     drawMap(creatureDots());

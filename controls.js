@@ -5,8 +5,8 @@
  * brings the camera closer, quite close one sees through her eyes. Touch: the left half of the
  * screen is a stick for walking, dragging on the right half turns the view, two fingers there
  * zoom, a button jumps, others strike with the sword and throw meat. In the airplane W and S or
- * the stick give more and less gas, space and shift or two buttons fly higher and lower. What is
- * pressed on a game controller comes from gamepad.js.
+ * the stick give more and less gas, space and shift or two buttons fly higher and lower, and E or
+ * the strike button fires. What is pressed on a game controller comes from gamepad.js.
  * Walking counts from the view at the moment a key or the stick is pressed (see wantedHeading()
  * in player.js), so one can look around in every direction while she keeps her way.
  */
@@ -193,6 +193,8 @@ function readCommand(seconds) {
     || gamepad.tilt !== 0;
   const result = { forward, right, wayKeys, isLooking,
     isRunning: isRunning || held.has('run') || held.has('gas'),
+    isFiring: isDown('KeyE') || buttonsDown.has('strike') || held.has('strike')
+      || command.wantsStrike,
     isRising: isDown('Space') || buttonsDown.has('jump') || held.has('jump'),
     isSinking: isDown('ShiftLeft', 'ShiftRight') || buttonsDown.has('sink') || held.has('run'),
     wantsJump: command.wantsJump || fresh.has('jump'),

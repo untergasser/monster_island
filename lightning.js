@@ -247,12 +247,11 @@ function aimAndShoot(creature, seconds, time) {
   const storm = creature.storm;
   storm.aimLeft -= seconds;
   creature.speed = lerp(creature.speed, 0, Math.min(1, seconds * 8));
-  turnToward(creature, Math.atan2(storm.aim[0] - creature.x, storm.aim[2] - creature.z),
-    seconds * 6);
+  const isFacing = turnToTarget(creature, { x: storm.aim[0], z: storm.aim[2] }, seconds, 6);
   if (creature.isSeen) {
     addCrackles(creature, 6);
   }
-  if (storm.aimLeft > 0) {
+  if (storm.aimLeft > 0 || !isFacing) {
     return;
   }
   addBolt(pointOf(creature, 0, 1.75, 0.7), storm.aim, 'big');
@@ -317,18 +316,3 @@ RETURNS.storm = (creature) => {
   creature.isHidden = true;
   creature.storm.state = 'away';               // he comes again when it rains
 };
-
-/** The Blitzmensch of the field crackles and shows his bolt every 20 seconds, harmless, at
-    the end of his way. */
-function showLightning(creature, seconds, time) {
-  creature.aiming = Math.max(0, (creature.aiming ?? 0) - seconds * 1.5);
-  addCrackles(creature, 2);
-  creature.lastShot = creature.lastShot ?? -Infinity;
-  if (creature.speed < 0.3 && time - creature.lastShot >= CHARGE_PAUSE) {
-    const goal = pointOf(creature, 0, 0, 7);
-    goal[1] = groundHeight(goal[0], goal[2]);
-    addBolt(pointOf(creature, 0, 1.75, 0.7), goal, 'big');
-    creature.lastShot = time;
-    creature.aiming = 1;
-  }
-}

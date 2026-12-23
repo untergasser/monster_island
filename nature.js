@@ -10,8 +10,8 @@
 
 // ----- Where trees, bushes and stones are -----
 
-/** Not in front of a cave, where the way must stay free, not on the field at the start and not
-    on the runway. */
+/** Not in front of a cave, where the way must stay free, not on the meadow at the start, not on the
+    runway and not at the nests of the Flugsaurier. */
 function isFree(x, z) {
   for (const cave of CAVES) {
     const [entranceX, entranceZ] = cave.points[0];
@@ -25,7 +25,8 @@ function isFree(x, z) {
       }
     }
   }
-  return outsideOfBox(x, z, SHOWCASE, 12) > 14 && !isInFlightWay(x, z);
+  const isAtNest = nestPeaks.some((nest) => Math.hypot(x - nest.x, z - nest.z) < 10);
+  return outsideOfBox(x, z, START_FIELD, 30) > 0 && !isInFlightWay(x, z) && !isAtNest;
 }
 
 /** The first of the kinds whose chances, added up, are larger than chance, or null.
@@ -88,8 +89,8 @@ function chooseKind(x, z, height, chance) {
   const forest = forestShare(x, z);
   const mountain = smoothstep(60, 180, height);
   const trees = smoothstep(TREE_LINE, TREE_LINE - 35, height);
-  const snowy = smoothstep(150, 200, height);
-  const spruces = (0.28 * forest + 0.035 + 0.12 * mountain) * trees;
+  const snowy = smoothstep(185, 215, height);
+  const spruces = (0.25 * forest + 0.035 + 0.1 * mountain) * trees;
   return pickKind([
     ['snowSpruce', spruces * snowy],
     ['spruce', spruces * (1 - snowy)],
@@ -169,8 +170,8 @@ function findPlaces() {
     bush: [], boulder: [], cliff: [], crag: [],
   };
   const cell = 5.5;
-  for (let gridZ = -GROUND_SIZE / 2; gridZ < GROUND_SIZE / 2; gridZ += cell) {
-    for (let gridX = -GROUND_SIZE / 2; gridX < GROUND_SIZE / 2; gridX += cell) {
+  for (let gridZ = GROUND_NORTH; gridZ < GROUND_NORTH + GROUND_SIZE; gridZ += cell) {
+    for (let gridX = GROUND_WEST; gridX < GROUND_WEST + GROUND_SIZE; gridX += cell) {
       const x = gridX + random() * cell;
       const z = gridZ + random() * cell;
       const chance = random();
@@ -242,7 +243,7 @@ function findEntranceRocks() {
             y: floor + Math.sin(angle) * (roof + out) - 0.3 * rockSize,
             turn: Math.atan2(inX, inZ) + 0.8 * (random() - 0.5), lean: 1.2 * (random() - 0.5),
             size: [rockSize, 0.95 * rockSize, 1.5 * rockSize], shade: 0.85 + random() * 0.25,
-            tint: rockColorAt(x, z, floor, placeColor).toArray(), isOverhead: true,
+            tint: rockColorAt(x, z, floor, placeColor).toArray(), isOverhead: true, floor,
           });
         }
       }
@@ -334,8 +335,8 @@ function settleThings(places, shapes) {
 // ----- Things in the way -----
 
 /** How large the column is that one cannot walk through, and how high: [radius, height]. */
-function obstacleSize(crowd, thing) {
-  const [wide, tall, deep] = thing.size;
+function columnSize(crowd, thing) {
+  const [wide, tall] = thing.size;
   if (crowd === 'spruce' || crowd === 'snowSpruce' || crowd === 'jungleTree') {
     return [0.06 * wide, tall];
   }
@@ -348,29 +349,29 @@ function obstacleSize(crowd, thing) {
   if (crowd === 'palm') {
     return [0.35 * wide, 7 * tall];
   }
-  if (crowd === 'bush') {
-    return [0.6 * wide, 0.9 * tall];
-  }
-  if (crowd === 'boulder') {
-    return [0.85 * Math.max(wide, deep), 0.85 * tall];
-  }
-  if (crowd === 'crag') {
-    return [1.1 * Math.max(wide, deep), 2.5 * tall];
-  }
-  return [1.05 * Math.max(wide, deep), 2.6 * tall];
+  return [0.6 * wide, 0.9 * tall];                             // a bush
 }
 
-/** All trees, cacti, stones and rocks become obstacles, but not the arches of the caves. */
-function makeObstacles(places) {
+/** All trees, cacti, bushes, stones and rocks become obstacles, and the crystals in the caves.
+    shapes: the shape for every crowd of stones, they are as solid as one sees them. */
+function makeObstacles(places, shapes) {
   const list = [];
   for (const [crowd, things] of Object.entries(places)) {
+    const shape = shapes[crowd];
     for (const thing of things) {
-      if (thing.isOverhead === true) {
+      if (shape === undefined) {
+        const [radius, height] = columnSize(crowd, thing);
+        list.push({ x: thing.x, z: thing.z, radius, bottom: thing.y - 2, top: thing.y + height });
         continue;
       }
-      const [radius, height] = obstacleSize(crowd, thing);
-      list.push({ x: thing.x, z: thing.z, radius, top: thing.y + height });
+      // Room for the whole stone, no matter how it is turned
+      const reach = shape.boundingSphere.radius * 1.2 * Math.max(...thing.size);
+      list.push({ x: thing.x, z: thing.z, radius: reach, bottom: thing.y - reach,
+        top: thing.y + reach, stone: { thing, shape, floor: thing.floor } });
     }
+  }
+  for (const { x, y, z, size } of CRYSTALS) {
+    list.push({ x, z, radius: 0.42 * size[0], bottom: y - 0.5, top: y + 1.4 * size[1] });
   }
   addObstacles(list);
 }
@@ -441,9 +442,9 @@ function makeCrowd(group, things, [near, far, distant = far],
   // The far copies, one mesh for every part of the island
   const lists = Array.from({ length: squares * squares }, () => []);
   things.forEach((thing, i) => {
-    const column = clamp(Math.floor((thing.x / GROUND_SIZE + 0.5) * squares), 0, squares - 1);
-    const row = clamp(Math.floor((thing.z / GROUND_SIZE + 0.5) * squares), 0, squares - 1);
-    lists[row * squares + column].push(i);
+    const column = Math.floor(((thing.x - GROUND_WEST) / GROUND_SIZE) * squares);
+    const row = Math.floor(((thing.z - GROUND_NORTH) / GROUND_SIZE) * squares);
+    lists[clamp(row, 0, squares - 1) * squares + clamp(column, 0, squares - 1)].push(i);
   });
   for (const list of lists) {
     if (list.length === 0) {
@@ -520,10 +521,10 @@ function sortCrowd(crowd, eye) {
 /** How many of the things of a far part are drawn: all near the camera, fewer far away, where
     the haze hides them anyway. The ones that are drawn are a little larger instead. */
 function shareShown(distance) {
-  if (distance < 330) {
+  if (distance < 270) {
     return 1;
   }
-  return distance < 800 ? 0.5 : 0.25;
+  return distance < 650 ? 0.5 : 0.25;
 }
 
 /** Fills a far part with every thing whose rank is below share, a little larger. */
@@ -579,6 +580,11 @@ for (const name of GROUND_SHARES) {
   groundInfo[name] = new Uint8Array(GRID_COUNT * GRID_COUNT);
 }
 
+/** On the meadow at the start only grass and flowers grow, beside the path to the runway. */
+function isOnStartMeadow(x, z) {
+  return outsideOfBox(x, z, START_FIELD, 30) <= 0 && distanceToPath(x, z) > 4;
+}
+
 /** Before the caves the ground is flat and brown, nothing grows there. */
 function isOnFlatPlace(x, z) {
   return FLAT_PLACES.some((flat) => Math.hypot(x - flat.x, z - flat.z) < flat.radius + 6);
@@ -590,14 +596,15 @@ function learnCorner(column, row) {
   if (groundInfo.isKnown[index] === 1) {
     return;
   }
-  const x = column * GROUND_CELL - GROUND_SIZE / 2;
-  const z = row * GROUND_CELL - GROUND_SIZE / 2;
+  const x = GROUND_WEST + column * GROUND_CELL;
+  const z = GROUND_NORTH + row * GROUND_CELL;
   const height = heightGrid[index];
   const water = waterLevel(x, z);
   const aboveWater = height - water;
   const steep = gridSteepness(column, row);
   const toVolcano = Math.hypot(x - VOLCANO.x, z - VOLCANO.z);
-  const isOpen = isFree(x, z) && !isOnFlatPlace(x, z) ? 1 : 0;
+  const isGreen = isFree(x, z) || isOnStartMeadow(x, z);
+  const isOpen = isGreen && !isOnFlatPlace(x, z) ? 1 : 0;
   const desert = desertShare(x, z);
   const shares = {
     grass: isOpen * smoothstep(2.4, 3.8, aboveWater) * smoothstep(0.42, 0.28, steep)
@@ -628,8 +635,8 @@ function learnCorner(column, row) {
 
 /** What the ground is like at x, z: mixed from the four corners around it. */
 function describeGround(x, z, ground) {
-  const gridX = (x + GROUND_SIZE / 2) / GROUND_CELL;
-  const gridZ = (z + GROUND_SIZE / 2) / GROUND_CELL;
+  const gridX = (x - GROUND_WEST) / GROUND_CELL;
+  const gridZ = (z - GROUND_NORTH) / GROUND_CELL;
   const column = clamp(Math.floor(gridX), 0, GRID_COUNT - 2);
   const row = clamp(Math.floor(gridZ), 0, GRID_COUNT - 2);
   const across = gridX - column;
@@ -772,6 +779,12 @@ function coverWork(cover, x, z) {
   return work;
 }
 
+/** Is this place on the square of the ground, and not right at its edge? */
+function isOnGrid(x, z) {
+  return Math.min(x - GROUND_WEST, z - GROUND_NORTH) > 8
+    && Math.max(x - GROUND_WEST, z - GROUND_NORTH) < GROUND_SIZE - 8;
+}
+
 /** Puts small things on some rows of squares around x, z. Every square of the size cell gets its
     own random numbers from hash(), so the same place always gets the same plants. */
 function placeRows(cover, x, z, firstRow, lastRow) {
@@ -783,7 +796,7 @@ function placeRows(cover, x, z, firstRow, lastRow) {
       const spotX = (column + hash(column, row, seed + 1)) * cell;
       const spotZ = (row + hash(column, row, seed + 2)) * cell;
       const distance = Math.hypot(spotX - x, spotZ - z);
-      if (distance > radius || Math.max(Math.abs(spotX), Math.abs(spotZ)) > GROUND_SIZE / 2 - 8) {
+      if (distance > radius || !isOnGrid(spotX, spotZ)) {
         continue;
       }
       const ground = describeGround(spotX, spotZ, coverGround);
@@ -923,9 +936,10 @@ function buildNature() {
   const places = findPlaces();
   const stoneShapes = { boulder: [buildBoulder(true), buildBoulder(false)],
     cliff: [buildCliff(true), buildCliff(false)], crag: [buildCrag(true), buildCrag(false)] };
-  settleThings(places, { boulder: stoneShapes.boulder[0], cliff: stoneShapes.cliff[0],
-    crag: stoneShapes.crag[0] });
-  makeObstacles(places);
+  const solidShapes = { boulder: stoneShapes.boulder[0], cliff: stoneShapes.cliff[0],
+    crag: stoneShapes.crag[0] };
+  settleThings(places, solidShapes);
+  makeObstacles(places, solidShapes);
   const crystalColor = (thing, color) => color.copy(colorOfCrystal(thing));
   const crowd = (name, shapes, settings) => makeCrowd(group, places[name], shapes,
     { name, colorOf: colorOfThing, ...settings });
@@ -934,15 +948,15 @@ function buildNature() {
     .map((shape) => ({ shape, material }));
   const crowds = [
     crowd('spruce', [{ shape: buildSpruce(), material: NEEDLE_MATERIAL },
-      { shape: buildFarSpruce(), material: SKIRT_MATERIAL },
+      { shape: buildFarSpruce(0, 4), material: SKIRT_MATERIAL },
       { shape: buildFarSpruce(0, 3, 5), material: SKIRT_MATERIAL }],
-    { nearDistance: 90, squares: 6, reach: 1700 }),
+    { nearDistance: 90, squares: 7, reach: 1700 }),
     crowd('snowSpruce', [{ shape: buildSpruce(0.8), material: NEEDLE_MATERIAL },
-      { shape: buildFarSpruce(0.8), material: SKIRT_MATERIAL },
+      { shape: buildFarSpruce(0.8, 4), material: SKIRT_MATERIAL },
       { shape: buildFarSpruce(0.8, 3, 5), material: SKIRT_MATERIAL }],
     { nearDistance: 90, squares: 4, reach: 1700 }),
     crowd('leafTree', treeShapes(buildLeafTree, LEAF_MATERIAL),
-      { nearDistance: 90, squares: 6, reach: 1500 }),
+      { nearDistance: 90, squares: 7, reach: 1500 }),
     crowd('birch', treeShapes(buildBirch, BIRCH_MATERIAL),
       { nearDistance: 85, squares: 5, reach: 1300 }),
     crowd('jungleTree', treeShapes(buildJungleTree, JUNGLE_MATERIAL),
@@ -952,7 +966,7 @@ function buildNature() {
     crowd('cactus', treeShapes(buildCactus, CACTUS_MATERIAL),
       { nearDistance: 80, squares: 3, reach: 1000 }),
     crowd('bush', treeShapes(buildBush, LEAF_MATERIAL),
-      { nearDistance: 60, squares: 6, reach: 450 }),
+      { nearDistance: 60, squares: 6, reach: 280 }),
     crowd('boulder', stoneShapes.boulder.map(asStone),
       { nearDistance: 80, squares: 6, reach: 700 }),
     crowd('cliff', stoneShapes.cliff.map(asStone),
