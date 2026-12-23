@@ -34,8 +34,9 @@ const HARMLESS = ['GPU stall due to ReadPixels', 'Automatic fallback to software
 
 /** The keys that the tests press: what a key writes, and its number. */
 const KEYS = {
-  KeyF: ['f', 70], KeyH: ['h', 72], KeyM: ['m', 77], KeyP: ['p', 80], KeyW: ['w', 87],
-  Space: [' ', 32], Escape: ['Escape', 27], ArrowLeft: ['ArrowLeft', 37],
+  KeyA: ['a', 65], KeyD: ['d', 68], KeyE: ['e', 69], KeyF: ['f', 70], KeyH: ['h', 72],
+  KeyM: ['m', 77], KeyP: ['p', 80], KeyS: ['s', 83], KeyW: ['w', 87], Space: [' ', 32],
+  ShiftLeft: ['Shift', 16], Escape: ['Escape', 27], ArrowLeft: ['ArrowLeft', 37],
   ArrowUp: ['ArrowUp', 38],
 };
 
@@ -98,7 +99,8 @@ function preparePage() {
     /** The player stands on the ground at x, z and looks in a direction. */
     put(x, z, heading = player.heading) {
       Object.assign(player, { x, z, y: groundHeight(x, z), heading, speed: 0, fallSpeed: 0,
-        isOnGround: true, pushX: 0, pushZ: 0, flung: null, caught: null, riding: null, dizzy: 0 });
+        isOnGround: true, pushX: 0, pushZ: 0, flung: null, caught: null, riding: null, boat: null,
+        plane: null, dizzy: 0 });
       view.angle = heading;
     },
 
@@ -251,6 +253,7 @@ class Browser {
     this.line.onNews = (news) => this.readNews(news);
     this.session = undefined;
     this.problems = [];
+    this.mouseTime = 0;
   }
 
   /** Loads the game and waits until the island is built. */
@@ -348,10 +351,12 @@ class Browser {
     await this.release(code);
   }
 
-  /** type: 'mousePressed', 'mouseMoved' or 'mouseReleased'. */
+  /** type: 'mousePressed', 'mouseMoved' or 'mouseReleased'. For the game each of them comes 50
+      milliseconds after the last one, however slow the computer is: so a click stays a click. */
   async mouse(type, x, y) {
+    this.mouseTime = type === 'mousePressed' ? Date.now() : this.mouseTime + 50;
     await this.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1,
-      buttons: type === 'mouseReleased' ? 0 : 1 });
+      buttons: type === 'mouseReleased' ? 0 : 1, timestamp: this.mouseTime / 1000 });
     await this.run(() => tester.settle());
   }
 

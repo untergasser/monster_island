@@ -18,15 +18,8 @@ const FLIGHT_HEIGHTS = { Flugsaurier: 7, Rumpelvogel: 4, Fledermaus: 2.6, Schmet
 
 /** How long or wide a figure is on the ground, in meters. */
 function lengthOfFigure(figure) {
-  const box = new THREE.Box3();
-  for (const part of figure.children) {
-    if (part.isSkinnedMesh) {
-      part.geometry.computeBoundingBox();
-      box.union(part.geometry.boundingBox);
-    }
-  }
-  const size = box.getSize(new THREE.Vector3());
-  return Math.max(size.x, size.z) * figure.scale.x;
+  const [wide, , long] = figure.userData.box;
+  return Math.max(wide, long) * figure.scale.x;
 }
 
 /** A creature of the field with its way to and fro. line: from and to along z, at x = fixed; or
@@ -186,12 +179,13 @@ function buildSignBoards(signs, picture) {
       // The board faces the direction facing (an angle), the back side the other way
       const outX = Math.sin(facing) * side;
       const outZ = Math.cos(facing) * side;
-      const alongX = -outZ;
-      const alongZ = outX;
+      const alongX = outZ;
+      const alongZ = -outX;
       const first = places.length / 3;
       for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-        places.push(x + alongX * a * 1.5 + outX * 0.06, y + b * 0.38, z + alongZ * a * 1.5
-          + outZ * 0.06);
+        // In front of the post, which is not quite straight
+        places.push(x + alongX * a * 1.5 + outX * 0.14, y + b * 0.38, z + alongZ * a * 1.5
+          + outZ * 0.14);
         spots.push(a < 0 ? left : right, b < 0 ? bottom : top);
         normals.push(outX, 0, outZ);
       }
@@ -233,7 +227,7 @@ function buildShowcase(scene) {
   const random = createRandom(808);
 
   // The pens of the land and the air
-  const pens = planPens(KINDS.filter((kind) => !livesInWater(kind)), buildAll);
+  const pens = planPens(KINDS.filter((kind) => !livesInWater(kind) && !kind.isThing), buildAll);
   for (const pen of pens) {
     fencePen(shapes, obstacleList, pen);
     signs.push({ text: pen.kind.name, x: besidePath(pen.side, -0.2), z: (pen.from + pen.to) / 2,
@@ -250,6 +244,12 @@ function buildShowcase(scene) {
       creatureList.push(makeParadeCreature(pen.kind, figure, line));
     });
   }
+
+  // The airplane has no pen, its sign stands beside the start
+  const plane = KINDS.find((kind) => kind.signAt !== undefined);
+  const before = pens.filter((pen) => KINDS.indexOf(pen.kind) < KINDS.indexOf(plane)).length;
+  signs.splice(before, 0, { text: plane.name, ...plane.signAt });
+  addPost(shapes, plane.signAt.x, plane.signAt.z, 2.2, 0.08);
 
   // The pool: every creature of the water in its own part
   const waterKinds = KINDS.filter(livesInWater);
@@ -338,7 +338,7 @@ function moveShowcase(showcase, seconds, time) {
     const middleX = line.isAcross ? middle : line.fixed;
     const middleZ = line.isAcross ? line.fixed : middle;
     const distance = Math.hypot(middleX - camera.position.x, middleZ - camera.position.z);
-    if (distance >= SHOWN_FROM) {
+    if (distance >= SHOWN_FROM || creature.isHidden) {        // she has taken the sword
       drawCreature(creature, false, showcase.group, time);
       continue;
     }

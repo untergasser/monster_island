@@ -9,8 +9,9 @@
 
 const SPIDER_NOTICE = 6;          // meters: who comes so near is attacked
 const SPIDER_GIVES_UP = 12;       // meters: farther away it goes home again
+const SPIDER_AREA = 22;           // meters: it does not go farther from its web in the tree
 const SPIDER_RUN = 4;             // meters per second when it attacks
-const SPIDER_BITE = 1.1;          // meters: so near it bites
+const SPIDER_BITE = 1.45;         // meters: so near it bites
 const SPIDER_PAUSE = 1.2;         // seconds between two bites
 const WEB_SPOKES = 8;
 const WEB_RINGS = 5;
@@ -113,13 +114,14 @@ function spiderVictim(creature, range) {
     return pet;
   }
   const distance = Math.hypot(player.x - creature.x, player.z - creature.z);
-  return distance < range && spiderCanReach(creature) ? player : null;
+  const isHer = isPlayerThere() && distance < range && spiderCanReach(creature);
+  return isHer ? player : null;
 }
 
 /** Is its victim still there and in its reach? */
 function canStillBite(creature, victim) {
   if (victim === player) {
-    return spiderCanReach(creature);
+    return isPlayerThere() && spiderCanReach(creature);
   }
   return victim.pet === true && victim.isHidden !== true;
 }
@@ -132,7 +134,10 @@ function spiderAttacks(creature, seconds, time) {
   const dx = victim.x - creature.x;
   const dz = victim.z - creature.z;
   const distance = Math.hypot(dx, dz);
-  if (distance > SPIDER_GIVES_UP || !canStillBite(creature, victim)) {
+  const web = creature.cave === null ? creature.home : creature;
+  const area = { x: web.x, z: web.z, reach: SPIDER_AREA };
+  if (distance > SPIDER_GIVES_UP || !canStillBite(creature, victim)
+      || !staysOnHunt(creature, victim, seconds, time, area)) {
     spider.state = 'home';
     creature.isInvisible = false;
     return;
@@ -140,6 +145,7 @@ function spiderAttacks(creature, seconds, time) {
   turnToward(creature, Math.atan2(dx, dz), seconds * 8);
   if (distance < SPIDER_BITE) {
     creature.speed = 0;
+    creature.huntTime = 0;
     if (time >= spider.nextBite) {
       hitTarget(victim, time, 'spiderBite');
       spider.nextBite = time + SPIDER_PAUSE;
@@ -149,6 +155,7 @@ function spiderAttacks(creature, seconds, time) {
   const step = Math.min(distance - SPIDER_BITE * 0.8, SPIDER_RUN * seconds);
   creature.x += (dx / distance) * step;
   creature.z += (dz / distance) * step;
+  stopAtPlayer(creature);
   creature.y = floorAt(creature.x, creature.y + 0.5, creature.z).height;
   creature.speed = SPIDER_RUN;
   creature.stride += step;
@@ -201,7 +208,8 @@ function moveSpider(creature, seconds, time) {
     spiderGoesHome(creature, seconds);
     return;
   }
-  const victim = game.isRunning ? spiderVictim(creature, SPIDER_NOTICE) : null;
+  const isRested = game.isRunning && time >= creature.restUntil;
+  const victim = isRested ? spiderVictim(creature, SPIDER_NOTICE) : null;
   if (victim !== null) {
     spider.state = 'attacking';
     spider.victim = victim;
@@ -215,3 +223,10 @@ function moveSpider(creature, seconds, time) {
 }
 
 WAYS.spider = moveSpider;
+RETURNS.spider = (creature) => {
+  Object.assign(creature.spider, { state: 'waiting', victim: null });
+  if (creature.cave === null) {
+    const { x, y, z, heading } = creature.home;
+    Object.assign(creature, { x, y: y - 0.3, z, heading });
+  }
+};

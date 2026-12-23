@@ -1,9 +1,11 @@
 /*
  * Keys, mouse and fingers become one command for the player and the camera.
- * Computer: W A S D to walk, Shift to run, space to jump, F to throw meat. Looking around: drag
- * with the mouse or use the arrow keys; the mouse wheel brings the camera closer, quite close one
- * sees through her eyes. Touch: the left half of the screen is a stick for walking, dragging on
- * the right half turns the view, two fingers there zoom, a button jumps, another throws meat.
+ * Computer: W A S D to walk, Shift to run, space to jump, E or a click to strike with the sword,
+ * F to throw meat. Looking around: drag with the mouse or use the arrow keys; the mouse wheel
+ * brings the camera closer, quite close one sees through her eyes. Touch: the left half of the
+ * screen is a stick for walking, dragging on the right half turns the view, two fingers there
+ * zoom, a button jumps, others strike with the sword and throw meat. In the airplane W and S or
+ * the stick give more and less gas, space and shift or two buttons fly higher and lower.
  * Walking counts from the view at the moment a key or the stick is pressed (see wantedHeading()
  * in player.js), so one can look around in every direction while she keeps her way.
  */
@@ -12,12 +14,16 @@
 const STICK_RADIUS = 55;      // pixels: pushed this far, she walks at full speed
 const KEY_TURN = 1.9;         // radians per second, with the arrow keys
 const KEY_TILT = 1.1;
+const CLICK_TIME = 300;       // milliseconds: a longer press with the mouse is no click
+const CLICK_WAY = 6;          // pixels: moved farther it is a drag, which turns the view
 
 const keysDown = new Set();
 const command = {
-  forward: 0, right: 0, isRunning: false, wantsJump: false, wantsThrow: false, turnX: 0,
-  turnY: 0, zoom: 0,
+  forward: 0, right: 0, isRunning: false, wantsJump: false, wantsBoard: false,
+  wantsThrow: false, wantsStrike: false, turnX: 0, turnY: 0, zoom: 0,
 };
+const buttonsDown = new Set();  // the buttons on the touch screen that are being pressed
+let pressed = null;             // where and when the mouse was pressed: { x, y, time }
 const stick = { pointer: null, startX: 0, startY: 0, x: 0, y: 0, touches: 0 };
 let walkPresses = 0;            // how often a key for walking was pressed, see readCommand()
 const lookers = new Map();      // fingers or the mouse that turn the camera: last x and y
@@ -33,23 +39,32 @@ function listenToControls(canvas) {
     }
     if (event.code === 'Space') {
       command.wantsJump = true;
+      command.wantsBoard ||= !event.repeat;       // on or off the T-Rex, a boat, the airplane
       event.preventDefault();
     }
     if (event.code === 'KeyF' && !event.repeat) {
       command.wantsThrow = true;                  // a leg of meat for the T-Rex
+    }
+    if (event.code === 'KeyE' && !event.repeat) {
+      command.wantsStrike = true;                 // with her sword
     }
     if (LOOK_KEYS.includes(event.code)) {
       event.preventDefault();             // the arrow keys must not scroll the page
     }
   });
   window.addEventListener('keyup', (event) => keysDown.delete(event.code));
-  window.addEventListener('blur', () => keysDown.clear());
+  window.addEventListener('blur', () => {
+    keysDown.clear();
+    buttonsDown.clear();
+  });
 
   canvas.addEventListener('pointerdown', (event) => {
     canvas.setPointerCapture(event.pointerId);
     const isTouch = event.pointerType !== 'mouse';
     if (isTouch) {
       document.body.classList.add('touch');
+    } else {
+      pressed = { x: event.clientX, y: event.clientY, time: event.timeStamp };
     }
     if (isTouch && event.clientX < window.innerWidth / 2 && stick.pointer === null) {
       Object.assign(stick, { pointer: event.pointerId, startX: event.clientX, startY: event.clientY,
@@ -93,6 +108,16 @@ function listenToControls(canvas) {
     lookers.delete(event.pointerId);
   };
   canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointerup', (event) => {
+    if (event.pointerType !== 'mouse' || pressed === null) {
+      return;
+    }
+    const way = Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y);
+    if (way < CLICK_WAY && event.timeStamp - pressed.time < CLICK_TIME) {
+      command.wantsStrike = true;
+    }
+    pressed = null;
+  });
   canvas.addEventListener('pointercancel', release);
   canvas.addEventListener('wheel', (event) => {
     command.zoom += Math.sign(event.deltaY) * 0.12;
@@ -100,16 +125,20 @@ function listenToControls(canvas) {
   }, { passive: false });
   canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 
-  const jump = document.getElementById('jump');
-  jump.addEventListener('pointerdown', (event) => {
-    command.wantsJump = true;
-    event.preventDefault();
-  });
-  const meat = document.getElementById('throw');
-  meat.addEventListener('pointerdown', (event) => {
-    command.wantsThrow = true;
-    event.preventDefault();
-  });
+  for (const [id, ...wishes] of [['jump', 'wantsJump', 'wantsBoard'], ['throw', 'wantsThrow'],
+    ['strike', 'wantsStrike'], ['sink']]) {
+    const button = document.getElementById(id);
+    button.addEventListener('pointerdown', (event) => {
+      buttonsDown.add(id);
+      for (const wish of wishes) {
+        command[wish] = true;
+      }
+      event.preventDefault();
+    });
+    for (const end of ['pointerup', 'pointercancel', 'pointerleave']) {
+      button.addEventListener(end, () => buttonsDown.delete(id));
+    }
+  }
 }
 
 /** The ring of the stick and its knob, where the finger is. */
@@ -152,13 +181,17 @@ function readCommand(seconds) {
   const turnKeys = (isDown('ArrowRight') ? 1 : 0) - (isDown('ArrowLeft') ? 1 : 0);
   const tiltKeys = (isDown('ArrowDown') ? 1 : 0) - (isDown('ArrowUp') ? 1 : 0);
   const isLooking = lookers.size > 0 || isDown(...LOOK_KEYS);
-  const result = { ...command, forward, right, isRunning, wayKeys, isLooking,
+  const isRising = isDown('Space') || buttonsDown.has('jump');
+  const isSinking = isDown('ShiftLeft', 'ShiftRight') || buttonsDown.has('sink');
+  const result = { ...command, forward, right, isRunning, wayKeys, isLooking, isRising, isSinking,
     turnX: command.turnX + turnKeys * KEY_TURN * seconds,
     turnY: command.turnY + tiltKeys * KEY_TILT * seconds };
   command.turnX = 0;
   command.turnY = 0;
   command.zoom = 0;
   command.wantsJump = false;
+  command.wantsBoard = false;
   command.wantsThrow = false;
+  command.wantsStrike = false;
   return result;
 }

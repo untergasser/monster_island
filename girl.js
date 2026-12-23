@@ -236,7 +236,7 @@ const STILL = {
 
 /** What the animation has to remember from one picture to the next one. */
 const girl = { parts: null, time: 0, phase: 0, stride: 0, walk: 0, run: 0, air: 0, swim: 0, ride: 0,
-  squat: 0, fell: 0, heading: 0, sway: 0, blink: 2 };
+  row: 0, fly: 0, sleep: 0, squat: 0, fell: 0, heading: 0, sway: 0, blink: 2 };
 
 /** Standing: she breathes and looks around a little. */
 function standPose(time) {
@@ -314,6 +314,46 @@ function ridePose(time) {
     hairX: 0.12 + rock };
 }
 
+/** Sitting in a boat: her arms move the oars, in time with them. */
+function rowPose() {
+  const pull = player.boat === null ? 0 : Math.sin(player.boat.steps);
+  const moving = player.boat === null ? 0 : Math.min(1, player.boat.speed / 2);
+  return { ...STILL, hipL: -1.42, hipR: -1.42, spreadL: 0.12, spreadR: 0.12, kneeL: 1.05,
+    kneeR: 1.05, footL: 0.25, footR: 0.25, armL: -0.95 - 0.3 * pull * moving,
+    armR: -0.95 - 0.3 * pull * moving, wideL: 0.12, wideR: 0.12, elbowL: 0.75 + 0.4 * pull * moving,
+    elbowR: 0.75 + 0.4 * pull * moving, chestX: 0.1 - 0.12 * pull * moving, headX: -0.05,
+    hairX: 0.15 };
+}
+
+/** Sitting in the airplane, her hands on the rim in front of her. She leans into the curves. */
+function flyPose(time) {
+  const lean = player.plane === null ? 0 : player.plane.tilt;
+  return { ...STILL, hipL: -1.45, hipR: -1.45, spreadL: 0.08, spreadR: 0.08, kneeL: 1.2,
+    kneeR: 1.2, footL: 0.2, footR: 0.2, armL: -1.05, armR: -1.05, wideL: 0.08, wideR: 0.08,
+    elbowL: 0.8, elbowR: 0.8, headX: -0.06, headY: 0.25 * Math.sin(time * 0.5) - 0.35 * lean,
+    headZ: -0.25 * lean, hairX: 0.35 + 0.05 * Math.sin(time * 11) };
+}
+
+/** The stroke with the sword in her left hand: the arm goes up and back, then the blade sweeps
+    across in front of her. Changes the pose. part: 0 at its beginning, 1 at its end. */
+function strikeInPose(pose, part) {
+  const weight = smoothstep(0, 0.14, part) * (1 - smoothstep(0.78, 1, part));
+  const through = smoothstep(0.26, 0.6, part);                 // 0 behind her, 1 across
+  const stroke = { armL: lerp(-2.5, -1.05, through), wideL: lerp(0.95, -0.5, through),
+    elbowL: lerp(1.0, 0.15, through), chestY: lerp(-0.55, 0.6, through),
+    chestX: lerp(-0.08, 0.2, through), armR: lerp(-0.5, 0.45, through), wideR: 0.4,
+    elbowR: 0.7 };
+  for (const [joint, angle] of Object.entries(stroke)) {
+    pose[joint] = lerp(pose[joint], angle, weight);
+  }
+}
+
+/** Asleep on her back, arms and legs spread out. */
+function sleepPose() {
+  return { ...STILL, spreadL: 0.25, spreadR: 0.3, kneeL: 0.35, kneeR: 0.1, footL: 0.6, footR: 0.6,
+    wideL: 1.15, wideR: 0.9, elbowL: 0.5, elbowR: 0.9, headY: 0.5, headX: -0.1, hairX: 0.3 };
+}
+
 /** Mixes poses: [[weight, pose], ...]. */
 function mixPoses(list) {
   const mixed = {};
@@ -387,6 +427,10 @@ function updateWeights(seconds) {
   girl.air = lerp(girl.air, isInAir ? 1 : 0, Math.min(1, seconds * 14));
   girl.swim = lerp(girl.swim, player.isSwimming ? 1 : 0, Math.min(1, seconds * 5));
   girl.ride = lerp(girl.ride, player.riding === null ? 0 : 1, Math.min(1, seconds * 8));
+  girl.row = lerp(girl.row, player.boat === null ? 0 : 1, Math.min(1, seconds * 8));
+  girl.fly = lerp(girl.fly, player.plane === null ? 0 : 1, Math.min(1, seconds * 8));
+  const isLying = player.sleep !== null && !player.sleep.isMoved;
+  girl.sleep = isLying ? Math.min(1, girl.sleep + seconds * 2.2) : 0;
   // The steps are longer when she runs
   girl.phase += Math.abs(player.stride - girl.stride) * lerp(2.65, 1.75, girl.run);
   girl.stride = player.stride;
@@ -406,6 +450,40 @@ function updateWeights(seconds) {
   girl.heading = player.heading;
   const wanted = clamp((-turn / Math.max(seconds, 0.001)) * 0.09, -0.5, 0.5);
   girl.sway = lerp(girl.sway, wanted, Math.min(1, seconds * 6));
+}
+
+/** The way of the blade: a white arc in front of her that is seen for a moment. */
+function buildSwoosh() {
+  const arc = new THREE.RingGeometry(0.75, 1.75, 28, 1, 0, 1.9);
+  arc.rotateX(-Math.PI / 2);
+  // Clear at its beginning, white where the blade is
+  const { position } = arc.attributes;
+  const colors = new Float32Array(position.count * 4);
+  for (let i = 0; i < position.count; i += 1) {
+    const angle = Math.atan2(-position.getZ(i), position.getX(i));
+    const isInside = Math.hypot(position.getX(i), position.getZ(i)) < 1.2;
+    colors.set([1, 1, 1, isInside ? 0 : clamp(1 - angle / 1.9, 0, 1) * 0.75], i * 4);
+  }
+  arc.setAttribute('color', new THREE.BufferAttribute(colors, 4));
+  const swoosh = new THREE.Mesh(arc, new THREE.MeshBasicMaterial({ vertexColors: true,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+  swoosh.position.y = 1.12;
+  swoosh.visible = false;
+  return swoosh;
+}
+
+/** part: how far the stroke is, from 0 to 1. */
+function showSwoosh(part) {
+  girl.swoosh ??= buildSwoosh();
+  const { swoosh } = girl;
+  if (swoosh.parent === null) {
+    player.figure.add(swoosh);
+  }
+  swoosh.visible = part > 0.26 && part < 0.72;
+  // The blade goes from her left side over her front to the right one
+  const angle = lerp(Math.PI * 0.95, -0.15, smoothstep(0.22, 0.62, part));
+  swoosh.rotation.set(0.12, -Math.PI + angle, 0.1);
+  swoosh.material.opacity = 1 - smoothstep(0.5, 0.72, part);
 }
 
 /** Her eyelids close for a moment every few seconds. */
@@ -432,6 +510,9 @@ function animatePlayer(time) {
     [girl.air * (1 - girl.swim), airPose()],
     [girl.swim * 6, swimPose(time)],
     [girl.ride * 30, ridePose(time)],
+    [girl.row * 30, rowPose()],
+    [girl.fly * 60, flyPose(time)],
+    [girl.sleep * 200, sleepPose()],
   ]);
   const squat = Math.sin(girl.squat * Math.PI * 0.5) * 0.9;
   pose.hipL -= squat * 0.75;
@@ -445,11 +526,19 @@ function animatePlayer(time) {
     pose.headZ += 0.3 * Math.sin(time * 9);                 // she sees stars after a crash
     pose.headX += 0.25 * Math.cos(time * 9);
   }
+  const strike = player.strikeAt === null ? 0 : (time - player.strikeAt) / STRIKE_TIME;
+  if (strike > 0) {
+    strikeInPose(pose, strike);
+  }
+  showSwoosh(strike);
   takePose(parts, pose);
-  const floats = Math.max(girl.air, girl.swim, girl.ride);
+  const floats = Math.max(girl.air, girl.swim, girl.ride, girl.row, girl.fly, girl.sleep);
   const hop = 0.075 * girl.run * girl.walk * Math.cos(girl.phase) ** 2;
   parts.body.position.y = lerp(hipHeight(pose) + hop, HIP_HEIGHT, floats);
   blinkEyes(parts.lids, seconds);
+  if (girl.sleep > 0.5) {
+    parts.lids.rotation.x = 1.7;                          // her eyes are closed
+  }
   parts.meatInHand.visible = player.meat > 0;
   parts.swordInHand.visible = player.hasSword;
   placeGirl(figure);
@@ -457,6 +546,11 @@ function animatePlayer(time) {
 
 /** Her place and how far the whole figure leans. */
 function placeGirl(figure) {
+  if (player.plane !== null) {
+    figure.position.set(player.x, player.y, player.z);
+    figure.rotation.copy(planeTurn);                      // with the airplane, see plane.js
+    return;
+  }
   // In the water she lies on her front. After a bump into a tree she leans back for a moment,
   // flying after a whip even more.
   let lean = -0.28 * smoothstep(0.45, 0, player.bumped) * (1 - girl.swim);
@@ -464,12 +558,13 @@ function placeGirl(figure) {
     lean = -1.1;
   }
   lean += 1.2 * girl.swim;
+  lean = lerp(lean, -Math.PI / 2, girl.sleep);
   // The figure leans around her feet: move it, so that her chest stays where she is
   const aside = -1.15 * Math.sin(1.2 * girl.swim);
   figure.position.set(player.x + Math.sin(player.heading) * aside,
-    player.y + 0.7 * girl.swim, player.z + Math.cos(player.heading) * aside);
+    player.y + 0.7 * girl.swim + 0.13 * girl.sleep, player.z + Math.cos(player.heading) * aside);
   figure.rotation.set(lean, player.heading, 0, 'YXZ');
-  if (!player.isSwimming && player.riding === null) {
+  if (!player.isSwimming && player.riding === null && player.boat === null) {
     addShadow(player.x, player.y, player.z, 0.36);
   }
 }

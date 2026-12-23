@@ -49,6 +49,14 @@ const WATER_COLOR_SHADER = `
     vec2 spot = isRiver ? vec2(flow.x, flow.y - time * (1.2 + 5.0 * rush)) : place.xz;
     vec3 large = texture2D(wavePicture, spot * 0.035 + time * vec2(0.011, 0.007)).xyz;
     vec3 small = texture2D(wavePicture, spot.yx * 0.11 + time * vec2(-0.02, 0.015)).xyz;
+    // From far above one would see how their picture repeats: there they fade, and a third layer
+    // of wide soft spots takes over
+    float distance = length(cameraPosition - place);
+    float near = isRiver ? 1.0 : 1.0 - 0.85 * smoothstep(60.0, 320.0, distance);
+    vec2 turned = vec2(0.8 * place.x - 0.6 * place.z, 0.6 * place.x + 0.8 * place.z);
+    float wide = texture2D(wavePicture, turned * 0.0047 + time * 0.0008).z - 0.5;
+    large = mix(vec3(0.5, 0.5, 0.5 + wide), large, near);
+    small = mix(vec3(0.5), small, near);
     vec2 slope = (large.xy - 0.5) * 0.55 + (small.yx - 0.5) * (0.6 + rush);
     vec3 facing = normalize(vec3(-slope.x, 1.0, -slope.y));
 
@@ -75,7 +83,6 @@ const WATER_COLOR_SHADER = `
     color = mix(color, vec3(0.95, 0.98, 1.0), foam) * light;
 
     // The sky is mirrored, more where one looks flat over the water
-    float distance = length(cameraPosition - place);
     vec3 view = (cameraPosition - place) / distance;
     float mirror = 0.03 + 0.5 * pow(1.0 - clamp(dot(view, facing), 0.0, 1.0), 4.0);
     vec3 above = mix(fogColor, fogColor * vec3(0.36, 0.62, 0.97),
@@ -127,9 +134,19 @@ function buildHeightPicture() {
   return picture;
 }
 
+const SEA_REACH = 7000;               // meters of sea in every direction
+
+/** The sea, a square whose middle is always below the camera, see moveWater(). There its
+    triangles are small, so that the edge of the water at a boat or a beach is exact. */
 function buildSea(uniforms) {
-  const shape = new THREE.PlaneGeometry(14000, 14000, 1, 1);
+  const shape = new THREE.PlaneGeometry(2, 2, 16, 16);
   shape.rotateX(-Math.PI / 2);
+  const points = shape.attributes.position;
+  for (let i = 0; i < points.count; i += 1) {
+    points.setX(i, SEA_REACH * points.getX(i) ** 3);
+    points.setZ(i, SEA_REACH * points.getZ(i) ** 3);
+  }
+  shape.computeBoundingSphere();
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -348,17 +365,24 @@ function buildPool(material) {
   return finishWater(points, corners, material);
 }
 
-/** All water together. Its uniforms are in userData, so that the waves can move. */
+/** All water together. Its uniforms and the sea are in userData, see moveWater(). */
 function buildWater(fog) {
   const uniforms = waterUniforms(fog);
   const group = new THREE.Group();
   group.name = 'water';
   const material = makeInlandWaterMaterial(uniforms);
-  group.add(buildSea(uniforms));
+  const sea = buildSea(uniforms);
+  group.add(sea);
   for (const lake of LAKES) {
     group.add(buildLake(lake, material));
   }
   group.add(buildRiver(material), buildPool(material));
-  group.userData.uniforms = uniforms;
+  Object.assign(group.userData, { uniforms, sea });
   return group;
+}
+
+/** For every picture: the waves go on, and the sea stays below the camera. */
+function moveWater(water, time, eye) {
+  water.userData.uniforms.time.value = time;
+  water.userData.sea.position.set(eye.x, 0, eye.z);
 }

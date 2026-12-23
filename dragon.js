@@ -140,6 +140,11 @@ function moveBoss(creature, seconds, time) {
 }
 
 WAYS.boss = moveBoss;
+RETURNS.boss = (creature) => {
+  returnHome(creature);
+  Object.assign(creature.boss, { state: 'crater', aimLeft: 0 });
+  creature.flying = 0;
+};
 
 /** The Bossdrache of the field shows its lava and its bolt, harmless, in turn every few
     seconds when it stands at the end of its way. */

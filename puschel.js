@@ -16,7 +16,7 @@ function movePuff(creature, seconds, time) {
   const dz = player.z - creature.z;
   const distance = Math.hypot(dx, dz);
   const isNear = distance < PUFF_REACH && Math.abs(player.y - creature.y) < 1.5;
-  if (isNear && time >= creature.nextBite && player.flung === null && game.isRunning) {
+  if (isNear && time >= creature.nextBite && player.flung === null && isPlayerThere()) {
     turnToward(creature, Math.atan2(dx, dz), 10);
     const away = Math.max(0.01, distance);
     flingPlayer((dx / away) * PUFF_THROW, (dz / away) * PUFF_THROW, false);

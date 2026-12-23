@@ -1,6 +1,6 @@
 /*
- * What lives in the water: the octopus, the squid Tinti, the Sepia that carries a boat, corals
- * and water lilies. They are built like the monsters in monsters.js.
+ * What lives in the water: the octopus, the squid Tinti, the Sepia that attacks boats, corals and
+ * water lilies. They are built like the monsters in monsters.js.
  */
 'use strict';
 
@@ -147,82 +147,21 @@ function buildSquid(variant, isNear) {
 
 // ----- Sepia -----
 
-/** A wooden boat like a half moon, with planks, benches, a mast and a red flag that waves. */
-function addBoat(figure, boat) {
-  const wood = figure.shapes(boat, 'wood');
-  const long = 1.35;
-  const planks = 6;
-  wood.sheet(28, 24, '#8a5530', {
-    at: (u, v) => {
-      const along = 2 * u - 1;
-      const wide = 0.62 * Math.sqrt(Math.max(0, 1 - along ** 4)) + 0.015;
-      const deep = 0.56 * (1 - 0.75 * along ** 2);
-      const edge = 0.16 + 0.42 * along ** 2;              // both ends point up
-      return [Math.sin(v * 1.5) * wide, edge - deep * (Math.cos(v * 1.5) ** 0.75), along * long];
-    },
-    thick: () => 0.022,
-    paint: (u, v, color) => {
-      const row = (v + 1) * planks;
-      const seam = smoothstep(0.12, 0.04, Math.abs(row - Math.round(row)));
-      color.multiplyScalar(0.8 + 0.35 * hash(Math.floor(row), Math.floor(u * 4), 6));
-      color.multiplyScalar(1 - 0.5 * seam);
-    },
-  });
-  const rim = (side) => {
-    const points = [];
-    for (let k = 0; k <= 12; k += 1) {
-      const along = lerp(-1, 1, k / 12);
-      const wide = 0.62 * Math.sqrt(Math.max(0, 1 - along ** 4)) + 0.015;
-      points.push([side * wide, 0.17 + 0.42 * along ** 2, along * long]);
-    }
-    return points;
-  };
-  wood.tube(rim(-1), 0.035, '#5a3418', 0.035);
-  wood.tube(rim(1), 0.035, '#5a3418', 0.035);
-  for (const z of [-0.6, 0.62]) {
-    wood.softBox(1.02, 0.04, 0.2, 0.015, '#a87444', [0, 0.1, z]);
-  }
-  wood.softBox(0.62, 0.03, 1.15, 0.01, '#9a6438', [0, -0.24, 0]);
-  for (const end of [-1, 1]) {
-    // The posts at both ends, where the planks meet
-    wood.tube([[0, 0.36, end * (long - 0.03)], [0, 0.52, end * long],
-      [0, 0.72, end * (long + 0.04)]], 0.045, '#5a3418', 0.03);
-  }
-  wood.tube([[0, -0.3, 0.1], [0.01, 0.7, 0.1], [0, 1.72, 0.1]], 0.045, '#6a4020', 0.03);
-  wood.feel = 'metal';
-  wood.ball(0.05, '#ffd23a', [0, 1.76, 0.1]);
-  // The flag bends along two bones
-  const flag = figure.bone('flag', [0, 1.5, 0.1], boat);
-  const flagEnd = figure.bone('flagEnd', [0.34, 1.5, 0.1], flag);
-  moves(flag, 'wave', 'y', 0.22, 0, 3.2);
-  moves(flagEnd, 'wave', 'y', 0.4, -1.2, 3.2);
-  const cloth = figure.bentShapes([flag, flagEnd], (x) => x / 0.34, 'cloth');
-  cloth.sheet(12, 6, '#e8262d', {
-    at: (u, v) => [0.03 + 0.68 * u, 1.49 + v * 0.2 * (1 - u), 0.1 + 0.02 * Math.sin(u * 7)],
-    thick: () => 0.005,
-    paint: (u, v, color) => {
-      color.multiplyScalar(0.85 + 0.2 * Math.sin(u * 7));
-    },
-  });
-}
-
-/** A round light blue animal with big eyes. Its arms reach up and carry the boat. */
+/** A round light blue animal with big eyes. It swims just below the surface with its six long arms
+    spread out; when it attacks a boat, they reach up and hold it (see boats.js). */
 function buildCuttlefish(variant, isNear) {
   const figure = new Figure(isNear);
   const blue = '#6fcdf5';
   const body = figure.bone('body', [0, -1.15, 0]);
-  const boat = figure.bone('boat', [0, 0, 0]);
   moves(body, 'wave', 'z', 0.07, 0, 1.5);
-  moves(boat, 'wave', 'x', 0.05, 0, 1.2);
-  addBoat(figure, boat);
   const clay = figure.clay({ cell: 0.07, melt: 0.12, feel: FEELS.slime, shade: 0.4 });
   clay.ball(body, [0, -1.15, -0.05], [0.56, 0.5, 0.72], blue);
   clay.ball(body, [0, -1.1, 0.42], [0.42, 0.4, 0.3], blue);
   for (const side of [-1, 1]) {
     for (const z of [-0.5, 0.05, 0.5]) {
-      // An arm up beside the boat; its tip holds the rim
+      // An arm up beside a boat, its tip holds the rim. Without a boat it is spread out
       const arm = figure.limb('arm', [side * 0.35, -0.85, z], body);
-      moves(arm, 'wave', 'z', 0.05, z * 2 + side, 1.5);
+      moves(arm, 'wave', 'z', 0.12, z * 2 + side, 1.5, { spreads: -side * 0.75 });
       clay.tube(arm, [[side * 0.33, -0.95, z * 0.8], [side * 0.68, -0.55, z],
         [side * 0.78, -0.02, z], [side * 0.68, 0.3, z], [side * 0.52, 0.27, z]],
       [0.13, 0.1, 0.08, 0.062, 0.045], blue, { melt: 0.1 });

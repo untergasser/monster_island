@@ -192,9 +192,10 @@ function addStone(surface, { place, size, turn = 0, lean = 0, detail, faces = 13
     }
     normal.normalize().transformDirection(rotation);
     here.applyMatrix4(rotation).add(middle);
-    // Worn edges are lighter, near the ground it is darker
+    // Worn edges are lighter, near the ground it is darker: of a rock on a slope much less,
+    // because there one sees its root
     const shade = lerp(1.16, 0.96, smoothstep(0.5, 0.95, flatness))
-      * lerp(0.6, 1, smoothstep(-0.1, 0.5, here.y / Math.max(size[1], 0.3)));
+      * lerp(root > 0 ? 0.9 : 0.6, 1, smoothstep(-0.1, 0.5, here.y / Math.max(size[1], 0.3)));
     mixed.set(color ?? '#ffffff').multiplyScalar(shade);
     numbers.push(surface.addPoint(here.toArray(), normal.toArray(), mixed, SOLID));
     heights.push(here.y);

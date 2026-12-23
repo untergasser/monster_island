@@ -76,3 +76,6 @@ function moveBat(creature, seconds, time) {
 }
 
 WAYS.caveFly = moveBat;
+RETURNS.caveFly = (creature) => {
+  Object.assign(creature, { cave: creature.cave ?? creature.home, along: 12, batState: 'cave' });
+};

@@ -21,6 +21,7 @@ const MEAT_BACK = 120;            // seconds until a picked up leg of meat lies 
 const MOST_MEAT = 3;              // she can carry so many
 const MEAT_SEEN = 120;            // meters: farther away it is not drawn
 const TREX_LOST = 200;            // meters from its home: so far away it does not walk back
+const TREX_AREA = 120;            // meters from its home: farther away it hunts nobody
 
 const trexRandom = createRandom(3131);
 
@@ -69,7 +70,8 @@ function moveMeat(seconds, time) {
   for (const piece of data.lying) {
     const isThere = time >= piece.backAt;
     const isNear = Math.hypot(piece.x - player.x, piece.z - player.z) < 1.3;
-    if (isThere && isNear && player.meat < MOST_MEAT && player.riding === null) {
+    const isOnFoot = player.riding === null && player.plane === null;
+    if (isThere && isNear && player.meat < MOST_MEAT && isOnFoot) {
       player.meat += 1;
       piece.backAt = time + MEAT_BACK;
     }
@@ -112,8 +114,8 @@ function moveMeat(seconds, time) {
 
 // ----- The T-Rexes -----
 
-/** It bites: the player loses a heart, so does a guinea pig that follows her, a monster is
-    pushed away. */
+/** It bites: the player loses a heart, so does a guinea pig that follows her, a monster loses a
+    life and is pushed away. */
 function bite(creature, prey, time) {
   creature.biting = 1;
   creature.trex.nextBite = time + BITE_PAUSE;
@@ -125,6 +127,7 @@ function bite(creature, prey, time) {
   const dz = prey.z - creature.z;
   const distance = Math.max(0.01, Math.hypot(dx, dz));
   flingCreature(prey, (dx / distance) * 4, (dz / distance) * 4);
+  hurtCreature(prey, time, isOnHerSide(creature));
 }
 
 /** Toward a place at a speed; it bites who is in front of its jaws. */
@@ -133,6 +136,7 @@ function huntOrBite(creature, prey, seconds, time) {
   const dz = prey.z - creature.z;
   turnToward(creature, Math.atan2(dx, dz), seconds * 4);
   if (Math.hypot(dx, dz) < BITE_REACH) {
+    creature.huntTime = 0;
     creature.speed = lerp(creature.speed, 0, Math.min(1, seconds * 6));
     if (time >= creature.trex.nextBite) {
       bite(creature, prey, time);
@@ -202,7 +206,8 @@ function moveTrex(creature, seconds, time) {
   }
   // A wild one hunts her or a monster near it, a tame one only monsters (see shots.js)
   const prey = creature.isSeen ? findEnemy(creature, TREX_CHASE) : null;
-  if (prey !== null) {
+  const area = { x: creature.homeX, z: creature.homeZ, reach: TREX_AREA };
+  if (staysOnHunt(creature, prey, seconds, time, area)) {
     huntOrBite(creature, prey, seconds, time);
     return;
   }
@@ -210,12 +215,17 @@ function moveTrex(creature, seconds, time) {
 }
 
 WAYS.trex = moveTrex;
+RETURNS.trex = (creature) => {
+  returnHome(creature);
+  creature.trex = { tameUntil: 0, nextBite: 0, eating: 0 };
+};
 
 /** Is there a tame T-Rex near her, onto which she can jump? */
 function tameTrexNear() {
   for (const creature of creatures) {
     const isTame = creature.trex !== undefined && game.time < creature.trex.tameUntil;
-    if (isTame && Math.hypot(creature.x - player.x, creature.z - player.z) < 3.5) {
+    const distance = Math.hypot(creature.x - player.x, creature.z - player.z);
+    if (isTame && creature.fallen === null && distance < 3.5) {
       return creature;
     }
   }

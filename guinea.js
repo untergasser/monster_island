@@ -15,6 +15,7 @@ const MOST_DANDELIONS = 5;        // she can carry so many
 const DANDELION_SEEN = 60;        // meters: farther away they are not drawn
 const PET_RUN = 6;                // meters per second: so fast a guinea pig follows her
 const PET_FIGHT = 12;             // meters from her: monsters so near are fought
+const PET_BLOW = 1.5;             // seconds between two blows of a guinea pig
 const GUINEA_BACK = 120;          // seconds until a lost guinea pig is back, wild
 const SNATCH_PAUSE = [60, 120];   // seconds between two hunts of a Flugsaurier
 const SNATCH_REACH = 400;         // meters: so far it sees a guinea pig
@@ -69,8 +70,16 @@ function scatterDandelions() {
   }
 }
 
-/** For every picture: she picks the dandelions that she walks over, and those near her are
-    drawn. */
+/** She has a dandelion more, if she can carry it. It grows there again later. */
+function pickDandelion(flower, time) {
+  if (time >= flower.backAt && player.dandelions < MOST_DANDELIONS) {
+    player.dandelions += 1;
+    flower.backAt = time + DANDELION_BACK;
+  }
+}
+
+/** For every picture: she picks the dandelions that she walks over or hits with her sword (see
+    fight.js), and those near her are drawn. */
 function moveDandelions(time) {
   let count = 0;
   for (const flower of dandelions.userData.list) {
@@ -78,9 +87,8 @@ function moveDandelions(time) {
     if (time < flower.backAt || distance > DANDELION_SEEN) {
       continue;
     }
-    if (distance < 1.2 && player.dandelions < MOST_DANDELIONS) {
-      player.dandelions += 1;
-      flower.backAt = time + DANDELION_BACK;
+    if (distance < 1.2 && player.dandelions < MOST_DANDELIONS && player.plane === null) {
+      pickDandelion(flower, time);
       continue;
     }
     placeSpot.set(flower.x, flower.y, flower.z);
@@ -96,8 +104,8 @@ function moveDandelions(time) {
 
 // ----- Guinea pigs -----
 
-/** A guinea pig that follows her was hit: after as many hits as would cost her a heart, it is
-    lost. */
+/** A guinea pig that follows her was hit: after as many hits as would cost her a heart, it falls
+    over (see fight.js). */
 function hitPet(creature, time, type) {
   const rule = HIT_RULES[type];
   creature.hits = creature.hits ?? {};
@@ -107,22 +115,25 @@ function hitPet(creature, time, type) {
   addSparks('claw', creature.x, creature.y + 0.3, creature.z, 5, 1);
   if (recent.length >= rule.hits) {
     addSparks('claw', creature.x, creature.y + 0.3, creature.z, 16, 2);
-    loseGuineaPig(creature, time);
+    fallOver(creature);
   }
 }
 
-/** Gone: hit too often, or carried away. It comes back later, wild, at its home. */
+/** Carried away. It comes back later, wild, at its home. */
 function loseGuineaPig(creature, time) {
   Object.assign(creature, { isHidden: true, pet: false, snatchedBy: null, heldBy: null,
     lostAt: time, hits: {} });
 }
 
-/** Hits for the player or for a guinea pig that follows her, see HIT_RULES in player.js. */
+/** Hits for the player or for a guinea pig that follows her, see HIT_RULES in player.js. From
+    another monster every hit takes a life, see fight.js. */
 function hitTarget(target, time, type) {
   if (target === player) {
     hitPlayer(time, type);
   } else if (target.pet) {
     hitPet(target, time, type);
+  } else {
+    hurtCreature(target, time);
   }
 }
 
@@ -145,9 +156,9 @@ function foeNearPlayer(pig) {
 }
 
 /** A guinea pig that follows her: it fights monsters near her, else it runs behind her. While
-    she is in a cave, it waits outside. */
+    she is in a cave or in the plane, it waits. */
 function followPlayer(creature, seconds, time) {
-  if (player.cave !== null) {
+  if (player.cave !== null || player.plane !== null) {
     creature.speed = lerp(creature.speed, 0, Math.min(1, seconds * 6));
     creature.rest = 1;
     return;
@@ -167,7 +178,7 @@ function followPlayer(creature, seconds, time) {
   if (foe !== null) {
     goalX = foe.x;
     goalZ = foe.z;
-    near = (foe.kind.body ?? 0.5) + 0.4;
+    near = Math.max(foe.box[0], foe.box[2]) / 2 + 0.5;
   }
   const dx = goalX - creature.x;
   const dz = goalZ - creature.z;
@@ -178,6 +189,10 @@ function followPlayer(creature, seconds, time) {
       // It fights: it jumps at the monster again and again
       turnToward(creature, Math.atan2(dx, dz), seconds * 8);
       creature.y = groundHeight(creature.x, creature.z) + Math.abs(Math.sin(time * 9)) * 0.25;
+      if (time >= (creature.nextBlow ?? 0)) {
+        creature.nextBlow = time + PET_BLOW;
+        hurtCreature(foe, time, true);
+      }
     }
     return;
   }
@@ -222,6 +237,10 @@ function moveGuinea(creature, seconds, time) {
 }
 
 WAYS.guinea = moveGuinea;
+RETURNS.guinea = (creature) => {
+  returnHome(creature);
+  Object.assign(creature, { pet: false, snatchedBy: null, heldBy: null, hits: {} });
+};
 
 
 // ----- The Flugsaurier hunt guinea pigs -----
@@ -313,3 +332,7 @@ function movePterosaur(creature, seconds, time) {
 }
 
 WAYS.pterosaur = movePterosaur;
+RETURNS.pterosaur = (creature) => {
+  returnHome(creature);
+  Object.assign(creature.hunt, { state: 'circling', prey: null });
+};

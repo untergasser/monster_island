@@ -140,6 +140,16 @@ function fightOnGround(creature, seconds) {
     leaf.target = creature.isSeen ? findEnemy(creature, LEAF_CHASE) : null;
     place = placeOf(leaf.target);
   }
+  const area = { x: leaf.tree.x, z: leaf.tree.z, reach: LEAF_CHASE };
+  const isNear = place !== null
+    && Math.hypot(place.x - creature.x, place.z - creature.z) < SPRAY_RANGE;
+  if (isNear) {
+    creature.huntTime = 0;
+  }
+  if (place !== null && !staysOnHunt(creature, leaf.target, seconds, game.time, area)) {
+    leaf.state = 'homeward';                          // they got away
+    return;
+  }
   if (place === null) {
     leaf.alone += seconds;
     creature.speed = lerp(creature.speed, 0, Math.min(1, seconds * 5));
@@ -220,6 +230,7 @@ function moveLeaf(creature, seconds) {
 }
 
 WAYS.leaf = moveLeaf;
+RETURNS.leaf = sitDown;
 
 /** The Blattmonster of the field shows how it sprays: when it stands at the end of its way,
     harmless acid flies a few meters ahead, at most every five seconds. */

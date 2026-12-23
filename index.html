@@ -31,6 +31,20 @@
         stroke-linecap="round" fill="none" />
     </svg>
   </button>
+  <!-- Only on touch screens, while she has a sword: strikes with it -->
+  <button id="strike" type="button" aria-label="Mit dem Schwert zuschlagen">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M 20.5 3 L 20 7.5 L 9.5 18 L 6 14.5 L 16.5 4 Z" />
+      <path d="M 4 12.5 L 11.5 20 M 7 17 L 3.5 20.5" stroke="currentColor" stroke-width="2.6"
+        stroke-linecap="round" fill="none" />
+    </svg>
+  </button>
+  <!-- Only on touch screens, while she flies the airplane: its nose goes down -->
+  <button id="sink" type="button" aria-label="Tiefer fliegen">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M 12 21 L 3 11 H 9 V 3 H 15 V 11 H 21 Z" />
+    </svg>
+  </button>
   <!-- Only on touch screens: the game stands still (see pauseGame() in game.js) -->
   <button id="pause" type="button" aria-label="Pause">
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -39,29 +53,34 @@
     </svg>
   </button>
 
+  <!-- It gets dark when all hearts are gone and she falls asleep -->
+  <div id="dark" aria-hidden="true"></div>
+
   <div id="intro">
     <h1>Die Monsterinsel</h1>
     <p>
       Du bist auf einer großen Insel mitten im Meer. Es gibt Wälder, einen Dschungel, eine Wüste,
       Seen mit einem Fluss, hohe Berge mit Schnee, einen Vulkan, der manchmal ausbricht, und
       geheime Höhlen. Überall leben Monster: manche sind lieb, manche nicht. Auf der Wiese am
-      Start wohnt jedes in seinem eigenen Gehege. Schau sie dir an!
+      Start wohnt jedes in seinem eigenen Gehege. Schau sie dir an! Gleich daneben steht ein
+      Flugzeug auf der Startbahn, und an den Ufern liegen Boote.
     </p>
     <div class="controls">
       <p><b>Mit Tastatur und Maus:</b> Laufen mit W A S D, Rennen mit der Umschalttaste,
         Springen mit der Leertaste. Umsehen mit den Pfeiltasten oder mit gedrückter Maus, dabei
         läuft sie in ihre Richtung weiter. Das Mausrad holt die Kamera näher, ganz nah siehst du
-        durch ihre Augen. F wirft ein Stück Fleisch. M zeigt die große Karte. P hält das Spiel
-        an, H zeigt die Hilfe.</p>
+        durch ihre Augen. E oder ein Klick schlägt mit dem Schwert zu, F wirft ein Stück
+        Fleisch. M zeigt die große Karte. P hält das Spiel an, H zeigt die Hilfe.</p>
       <p><b>Auf dem Tablet:</b> Links wischen zum Laufen, rechts wischen zum Umsehen, mit zwei
-        Fingern näher heran. Der Pfeil unten rechts springt, der braune Knopf daneben wirft
-        Fleisch, der Knopf oben links hält das Spiel an. Ein Tipp auf die Karte macht sie
-        groß.</p>
-      <p><b>Tipps:</b> Im Dschungel liegt Fleisch. Hat ein T-Rex Fleisch gefressen, ist er zahm:
-        Spring auf ihn und reite! Schwerter kannst du aufheben. Mit einem Schwert befreist du
-        dich aus einer fleischfressenden Pflanze, indem du springst. Bei den Meerschweinchen
-        wächst Löwenzahn: Heb ihn auf und lauf zu einem Meerschweinchen. Dann folgt es dir und
-        kämpft für dich gegen die Monster.</p>
+        Fingern näher heran. Der Pfeil unten rechts springt, der Knopf darüber schlägt mit dem
+        Schwert zu, der braune Knopf wirft Fleisch, der Knopf oben links hält das Spiel an. Ein
+        Tipp auf die Karte macht sie groß.</p>
+      <p><b>Tipps:</b> Heb ein Schwert auf, dann kannst du dich wehren. In Boote und ins Flugzeug
+        steigst du ein, indem du daneben springst. Im Dschungel liegt Fleisch. Hat ein T-Rex
+        Fleisch gefressen, ist er zahm: Spring auf ihn und reite! Bei den Meerschweinchen wächst
+        Löwenzahn: Heb ihn auf und lauf zu einem Meerschweinchen. Dann folgt es dir und kämpft
+        für dich. Sind alle Herzen weg, wachst du am Start wieder auf, aber ohne deine
+        Sachen.</p>
     </div>
     <button id="start" type="button" disabled>Die Insel entsteht …</button>
   </div>
@@ -75,24 +94,36 @@
           <tr><th><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></th>
             <td>laufen: vor, nach links, zurück, nach rechts</td></tr>
           <tr><th><kbd>Umschalttaste</kbd></th><td>dabei festhalten: rennen</td></tr>
-          <tr><th><kbd>Leertaste</kbd></th><td>springen. Auf einen zahmen T-Rex springst du
-            hinauf, noch einmal springen: wieder herunter. Mit einem Schwert befreist du dich so
-            aus einer fleischfressenden Pflanze.</td></tr>
+          <tr><th><kbd>Leertaste</kbd></th><td>springen. Neben einem Boot, dem Flugzeug oder
+            einem zahmen T-Rex: einsteigen oder aufsteigen, noch einmal: wieder heraus</td></tr>
           <tr><th><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> oder Maus ziehen</th>
             <td>umsehen, sie läuft dabei in ihre Richtung weiter</td></tr>
           <tr><th>Mausrad</th><td>näher heran oder weiter weg, ganz nah siehst du durch ihre
             Augen</td></tr>
+          <tr><th><kbd>E</kbd> oder Klick</th><td>mit dem Schwert zuschlagen. So wehrst du dich
+            gegen Monster, erntest Löwenzahn und befreist dich aus einer fleischfressenden
+            Pflanze.</td></tr>
           <tr><th><kbd>F</kbd></th><td>ein Stück Fleisch werfen</td></tr>
           <tr><th><kbd>M</kbd> oder Klick auf die Karte</th><td>große Karte, noch einmal:
             wieder klein</td></tr>
           <tr><th><kbd>P</kbd> oder <kbd>Esc</kbd></th><td>Pause, noch einmal: weiter</td></tr>
           <tr><th><kbd>H</kbd></th><td>diese Hilfe</td></tr>
         </table>
-        <p>Fleisch, Schwerter und Löwenzahn hebst du auf, indem du hindurchläufst.</p>
-        <p><b>Auf dem Tablet:</b> Links wischen zum Laufen, weit wischen zum Rennen. Rechts
-          wischen zum Umsehen, mit zwei Fingern näher heran. Der rote Pfeil springt, der braune
-          Knopf wirft Fleisch, der Knopf oben links hält das Spiel an. Ein Tipp auf die Karte
-          macht sie groß.</p>
+        <div>
+          <p><b>Im Flugzeug:</b> <kbd>W</kbd> gibt Gas, <kbd>S</kbd> nimmt Gas weg und bremst am
+            Boden, <kbd>A</kbd> und <kbd>D</kbd> fliegen Kurven. Ist es schnell genug, hebt es mit
+            der <kbd>Leertaste</kbd> ab und steigt, mit der <kbd>Umschalttaste</kbd> sinkt es. Zum
+            Landen flach und langsam aufsetzen. Aussteigen geht, wenn es steht.</p>
+          <p><b>Gut zu wissen:</b> Fleisch, Schwerter und Löwenzahn hebst du auf, indem du
+            hindurchläufst. Besiegte Tiere geben auch Fleisch. Besiegte Monster kommen nach zwei
+            Minuten wieder. Die Sepia im Meer greift Boote an. Sind alle Herzen weg, wachst du am
+            Start wieder auf, aber ohne deine Sachen.</p>
+          <p><b>Auf dem Tablet:</b> Links wischen zum Laufen, weit wischen zum Rennen. Rechts
+            wischen zum Umsehen, mit zwei Fingern näher heran. Der rote Pfeil springt, der graue
+            Knopf schlägt mit dem Schwert zu, der braune wirft Fleisch, der oben links hält das
+            Spiel an. Ein Tipp auf die Karte macht sie groß. Im Flugzeug: links nach oben wischen
+            gibt Gas, der rote Pfeil steigt, der blaue sinkt.</p>
+        </div>
       </div>
       <p id="pauseHint">Weiter mit <kbd>P</kbd>, Hilfe mit <kbd>H</kbd>.</p>
       <button id="resume" type="button">Weiterspielen</button>
@@ -136,6 +167,10 @@
   <script src="bats.js"></script>
   <script src="spider.js"></script>
   <script src="guinea.js"></script>
+  <script src="fight.js"></script>
+  <script src="boats.js"></script>
+  <script src="runway.js"></script>
+  <script src="plane.js"></script>
   <script src="player.js"></script>
   <script src="girl.js"></script>
   <script src="controls.js"></script>

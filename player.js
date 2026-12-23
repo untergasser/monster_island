@@ -24,7 +24,7 @@ const HIT_RULES = {
   lava: { hits: 1, memory: Infinity }, whip: { hits: 1, memory: Infinity },
   bite: { hits: 1, memory: Infinity }, spear: { hits: 1, memory: Infinity },
   claw: { hits: 5, memory: Infinity }, plant: { hits: 1, memory: Infinity },
-  spiderBite: { hits: 3, memory: 20 },
+  spiderBite: { hits: 3, memory: 20 }, sepia: { hits: 1, memory: Infinity },
 };
 const RIVER_PULL = 1.3;       // meters per second: the river carries her when she swims in it
 
@@ -43,7 +43,7 @@ const player = {
   speed: 0,
   hearts: 5,
   hits: { fire: [], acid: [], lightning: [], dragonBolt: [], lava: [], whip: [], bite: [],
-    spear: [], claw: [], plant: [], spiderBite: [] },     // when she was hit, in seconds
+    spear: [], claw: [], plant: [], spiderBite: [], sepia: [] },   // when she was hit, in seconds
   caught: null,                         // the carnivorous plant that holds her, see plant.js
   caughtAt: 0,
   hasSword: false,
@@ -52,6 +52,11 @@ const player = {
   riding: null,                         // the T-Rex she rides on, or null
   flung: null,                          // flying after a whip: { speedX, speedZ }, see dino.js
   dizzy: 0,                             // seconds in which she cannot walk after a crash
+  strikeAt: null,                       // when the stroke with her sword began, see fight.js
+  hasStruck: false,                     // has the blade already hit in this stroke?
+  sleep: null,                          // all hearts gone: until she wakes up, see fight.js
+  boat: null,                           // the boat she sits in, see boats.js
+  plane: null,                          // the plane she flies, see plane.js
   pushX: 0,                             // a short push to the side after she bumped into a tree
   pushZ: 0,
   bumped: 0,                            // seconds since the bump, for her little startle
@@ -185,10 +190,10 @@ function flyAfterWhip(seconds) {
     }
   }
   if (isCrash) {
+    player.flung = null;
     if (flung.costsHeart) {
       hitPlayer(game.time, 'whip');
     }
-    player.flung = null;
     player.dizzy = 0.8;
     player.fallSpeed = Math.min(player.fallSpeed, 0);
   }
@@ -196,9 +201,20 @@ function flyAfterWhip(seconds) {
 
 /** forward, right: from -1 to 1, relative to the view. cameraAngle: where the camera looks. */
 function movePlayer(seconds, command, cameraAngle) {
+  if (player.sleep !== null) {
+    sleepAndWakeUp(seconds);                      // see fight.js
+    return;
+  }
   if (player.caught !== null) {
     holdInPlant(command, game.time);              // see plant.js
     return;
+  }
+  if (player.plane !== null) {
+    flyPlane(seconds, command);                   // see plane.js
+    return;
+  }
+  if (command.wantsStrike) {
+    startStrike(game.time, cameraAngle);          // see fight.js
   }
   if (command.wantsThrow) {
     throwMeat(cameraAngle);                       // see trex.js
@@ -207,8 +223,14 @@ function movePlayer(seconds, command, cameraAngle) {
     flyAfterWhip(seconds);
     return;
   }
-  // Jumping near a tame T-Rex gets her onto it, jumping again down from it
-  if (command.wantsJump && player.isOnGround && mountOrDismount()) {
+  if (player.boat !== null) {
+    rowBoat(seconds, command, cameraAngle);       // see boats.js
+    return;
+  }
+  // Jumping near a tame T-Rex gets her onto it, jumping again down from it. Near a boat or the
+  // airplane she gets into it
+  if (command.wantsBoard && player.isOnGround
+      && (mountOrDismount() || boardBoat() || boardPlane())) {
     return;
   }
   if (player.riding !== null) {
@@ -245,6 +267,8 @@ function movePlayer(seconds, command, cameraAngle) {
     }
   }
   stepAlong(stepX, stepZ);
+  pushOutOfCreatures(player, BODY_RADIUS);                       // see creatures.js
+  pushOutOfCreatures(player, BODY_RADIUS, showcase.creatures);
   if (player.cave === null) {
     const hit = pushOutOfObstacles(player, BODY_RADIUS);
     if (hit.isHit) {
@@ -287,18 +311,25 @@ function movePlayer(seconds, command, cameraAngle) {
 }
 
 /** Something hit her, a fireball, acid or lightning (type): she flinches, the hearts shake.
-    Some hits of the same type cost one heart, see HIT_RULES. */
+    Some hits of the same type cost one heart, see HIT_RULES. Without hearts she falls asleep and
+    wakes up at the start, see fight.js. */
 function hitPlayer(time, type) {
+  if (!isPlayerThere()) {
+    return;
+  }
   const rule = HIT_RULES[type];
   const recent = player.hits[type].filter((hit) => time - hit < rule.memory);
   recent.push(time);
   player.hits[type] = recent;
   player.bumped = 0;
   shakeHearts();
-  if (recent.length >= rule.hits && player.hearts > 0) {
+  if (recent.length >= rule.hits) {
     player.hearts -= 1;
     player.hits[type] = [];
     showHearts();
+    if (player.hearts === 0) {
+      fallAsleep();
+    }
   }
 }
 
@@ -380,8 +411,10 @@ function moveCamera(camera, seconds, command) {
 
   const target = new THREE.Vector3(player.x, player.y + (player.isSwimming ? 1.2 : 1.45), player.z);
   let wanted = player.cave === null ? view.wanted : Math.min(view.wanted, 4);
-  if (player.riding !== null) {
-    wanted = Math.max(wanted, 11);                // the T-Rex is big
+  if (player.plane !== null) {
+    wanted = Math.max(wanted, 14);
+  } else if (player.riding !== null || player.boat !== null) {
+    wanted = Math.max(wanted, player.boat === null ? 11 : 8.5);        // the T-Rex is big
   }
 
   // A slope behind her: first the camera goes higher, outside of the caves and only if one does

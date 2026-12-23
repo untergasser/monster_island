@@ -9,7 +9,7 @@ function meetOutside(distance) {
   const { dino } = tester;
   const door = doorOf(dino.dino.cave);
   const { x, z } = tester.openPlaceNear(door.x, door.z, 18, nearCaves);
-  Object.assign(dino, { x, z, y: groundHeight(x, z), whipping: 0 });
+  Object.assign(dino, { x, z, y: groundHeight(x, z), whipping: 0, huntTime: 0, restUntil: 0 });
   dino.dino.nextWhip = 0;
   tester.standBefore(dino, distance);
   tester.heal();
@@ -27,8 +27,10 @@ module.exports = async (browser, check) => {
   const batsAreOut = await browser.playUntil(() => tester.all('Fledermaus')
     .some((bat) => bat.batState === 'outside'), 60);
   check('at night the bats fly out of the caves', batsAreOut);
+  // Near this cave is enough open ground for the whip
   const dinoIsOut = await browser.playUntil(() => {
-    tester.dino = tester.all('Dunkeldino').find((dino) => dino.dino.state === 'outside');
+    tester.dino = tester.all('Dunkeldino').find((dino) => dino.dino.state === 'outside'
+      && dino.dino.cave.name === 'Höhle im Hügel');
     return tester.dino !== undefined;
   }, 60);
   check('at night the Dunkeldinos come out of the caves', dinoIsOut);

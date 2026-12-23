@@ -8,7 +8,7 @@ module.exports = async (browser, check) => {
     tester.keepOnly('T-Rex', 'Sternmonster');
     tester.rex = tester.all('T-Rex')[0];
     const { x, z } = tester.openPlaceNear(tester.rex.x, tester.rex.z, 12);
-    Object.assign(tester.rex, { x, z, y: groundHeight(x, z) });
+    Object.assign(tester.rex, { x, z, y: groundHeight(x, z), homeX: x, homeZ: z });
     tester.standBefore(tester.rex, 6);
   });
   await browser.playUntil(() => player.hearts < 5, 30);

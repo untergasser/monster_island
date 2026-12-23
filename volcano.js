@@ -11,8 +11,8 @@ const ERUPTION_PAUSE = [100, 190];    // seconds between eruptions: from, to
 const ERUPTION_LENGTH = 18;
 const LUMP_GRAVITY = 9.81;
 const MAX_LUMPS = 90;
-const MAX_PUFFS = 230;
-const PUFFS_FINE = 900;               // meters: from farther away the puffs have a simpler shape
+const MAX_ASH = 130;                  // puffs in the column of ash above the crater
+const MAX_SMOKE = 300;                // puffs of steam, behind the lumps and where they land
 const MAX_FLAMES = 50;
 const LUMP_GLOW = 14;                 // seconds that a lump glows after it has landed
 const LUMP_LIFE = 75;                 // seconds until it has sunk into the ground
@@ -59,42 +59,59 @@ function buildLumpShape() {
   return surface.finish();
 }
 
-/** A puff of smoke, about radius 1: a ball of many round humps, like the head of a cauliflower.
-    detail: how finely the ball is divided, see BALLS in stones.js. */
-function buildPuffShape(detail) {
-  const surface = new Surface();
-  const humps = [];
-  for (let k = 0; k < 13; k += 1) {
-    // Spread evenly over the ball, each a little larger or smaller
-    const up = 1 - (2 * k + 1) / 13;
-    const out = Math.sqrt(1 - up * up);
-    humps.push({ x: Math.cos(k * 2.4) * out * 0.6, y: up * 0.6, z: Math.sin(k * 2.4) * out * 0.6,
-      radius: 0.38 + 0.2 * hash(k, 0, 23) });
-  }
-  const { points, corners } = BALLS[detail];
-  const numbers = points.map(([x, y, z]) => {
-    // How far out the outermost hump reaches in this direction
-    let reach = 0.5;
-    let best = { x: 0, y: 0, z: 0 };
-    for (const hump of humps) {
-      const along = x * hump.x + y * hump.y + z * hump.z;
-      const aside = hump.x ** 2 + hump.y ** 2 + hump.z ** 2 - along ** 2;
-      if (aside < hump.radius ** 2 && along + Math.sqrt(hump.radius ** 2 - aside) > reach) {
-        reach = along + Math.sqrt(hump.radius ** 2 - aside);
-        best = hump;
-      }
-    }
-    const place = [x * reach, y * reach, z * reach];
-    const normal = new THREE.Vector3(place[0] - best.x, place[1] - best.y, place[2] - best.z)
-      .normalize();
-    // Darker between the humps and below
-    const shade = lerp(0.62, 1.06, smoothstep(0.7, 1.05, reach)) * lerp(0.8, 1, (y + 1) / 2);
-    return surface.addPoint(place, normal.toArray(), new THREE.Color(shade, shade, shade), SOLID);
-  });
-  for (let k = 0; k < corners.length; k += 3) {
-    surface.addTriangle(numbers[corners[k]], numbers[corners[k + 1]], numbers[corners[k + 2]]);
-  }
-  return surface.finish();
+/** Smoke, steam and ash: squares that always face the camera, each with a soft cloud on it. A
+    puff has a color, a turn, and a strength from 0 (invisible) to 1. */
+function makeSmokeMaterial() {
+  const material = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.rockPicture = { value: ROCK_PICTURE };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute vec2 look;
+        varying vec2 puffSpot;
+        varying vec2 puffPart;
+        varying float puffUp;
+        varying float puffStrength;`)
+      .replace('#include <project_vertex>', `
+        float c = cos(look.x);
+        float s = sin(look.x);
+        vec2 corner = vec2(c * position.x - s * position.y, s * position.x + c * position.y);
+        vec4 mvPosition = viewMatrix * modelMatrix * vec4(instanceMatrix[3].xyz, 1.0);
+        mvPosition.xy += corner * length(instanceMatrix[0].xyz);
+        gl_Position = projectionMatrix * mvPosition;
+        puffSpot = position.xy;
+        puffPart = position.xy * 0.2 + look.x * vec2(0.37, 0.61);
+        puffUp = corner.y;
+        puffStrength = look.y;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D rockPicture;
+        varying vec2 puffSpot;
+        varying vec2 puffPart;
+        varying float puffUp;
+        varying float puffStrength;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float cloud = 0.6 * texture2D(rockPicture, puffPart).a
+          + 0.4 * texture2D(rockPicture, puffPart * 2.9 + 0.4).a;
+        // Soft and uneven at its edge, a little brighter above and on its humps
+        float inside = 0.95 - length(puffSpot) + 1.9 * (cloud - 0.55);
+        diffuseColor.a = puffStrength * smoothstep(0.02, 0.36, inside)
+          * (1.0 - smoothstep(0.8, 1.0, length(puffSpot)));
+        diffuseColor.rgb *= 0.76 + 0.2 * puffUp + 1.3 * (cloud - 0.5);`);
+  };
+  return material;
+}
+
+function buildSmoke() {
+  const count = MAX_ASH + MAX_SMOKE;
+  const smoke = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), makeSmokeMaterial(), count);
+  smoke.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
+  smoke.geometry.setAttribute('look', new THREE.InstancedBufferAttribute(
+    new Float32Array(count * 2), 2));
+  smoke.frustumCulled = false;
+  smoke.count = 0;
+  smoke.renderOrder = 2;                  // after the water
+  return smoke;
 }
 
 /** A tongue of fire, about 1 wide and 3 high: bright at the bottom, red at its tip. */
@@ -130,20 +147,15 @@ function buildVolcano() {
     new Float32Array(MAX_LUMPS), 1));
   lumps.frustumCulled = false;
   lumps.count = 0;
-  const puffShapes = { near: buildPuffShape(3), far: buildPuffShape(1) };
-  const puffs = new THREE.InstancedMesh(puffShapes.near, new THREE.MeshLambertMaterial({
-    vertexColors: true }), MAX_PUFFS);
-  puffs.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PUFFS * 3), 3);
-  puffs.frustumCulled = false;
-  puffs.count = 0;
+  const smoke = buildSmoke();
   // Glowing fire above the crater during an eruption
   const flames = new THREE.InstancedMesh(buildFlameShape(), GLOW_MATERIAL, MAX_FLAMES);
   flames.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_FLAMES * 3), 3);
   flames.frustumCulled = false;
   flames.count = 0;
-  group.add(lumps, puffs, flames);
+  group.add(lumps, smoke, flames);
   group.userData = {
-    lumps, puffs, puffShapes, flames, lumpList: [], puffList: [], flameList: [],
+    lumps, smoke, flames, lumpList: [], ashList: [], smokeList: [], flameList: [],
     nextEruption: FIRST_ERUPTION, eruptionLeft: 0, eruptions: 0, nextLump: 0, nextPuff: 0,
     shake: 0,
   };
@@ -157,14 +169,17 @@ function craterTop() {
 
 const FIRE_GLOW = new THREE.Color('#ff7a2a');
 
-/** A new puff of ash or steam. dark: 0 white steam, 1 black ash. isAsh: in the column above the
-    crater, where the fire lights it. */
-function addPuff(data, x, y, z, rise, size, grows, life, dark, isAsh = false) {
-  if (data.puffList.length >= MAX_PUFFS) {
-    data.puffList.shift();
+/** A new puff at x, y, z. rise: meters per second. size: its radius, it grows by grows per second.
+    life: seconds. dark: 0 white steam, 1 black ash. strength: how thick it is, up to 1. isAsh: in
+    the column above the crater, where the fire lights it. The puffs of the column have places of
+    their own, so that the many small ones do not push them out. */
+function addPuff(data, { x, y, z, rise, size, grows, life, dark, strength, isAsh = false }) {
+  const list = isAsh ? data.ashList : data.smokeList;
+  if (list.length >= (isAsh ? MAX_ASH : MAX_SMOKE)) {
+    list.shift();
   }
-  data.puffList.push({ x, y, z, rise, size, grows, life, age: 0, dark, isAsh,
-    turn: volcanoRandom() * 6,
+  list.push({ x, y, z, rise, size, grows, life, age: 0, dark, strength, isAsh,
+    turn: volcanoRandom() * 6, spin: (volcanoRandom() - 0.5) * 0.12,
     driftX: (volcanoRandom() - 0.5) * 3, driftZ: (volcanoRandom() - 0.5) * 3 });
 }
 
@@ -208,8 +223,9 @@ function moveLumps(data, seconds) {
       lump.z += lump.speedZ * seconds;
       lump.turn += lump.spin * seconds;
       // A trail of smoke behind it
-      if (volcanoRandom() < seconds * 8) {
-        addPuff(data, lump.x, lump.y, lump.z, 1, lump.size * 1.2, 1.2, 3, 0.8);
+      if (volcanoRandom() < seconds * 5) {
+        addPuff(data, { x: lump.x, y: lump.y, z: lump.z, rise: 1, size: lump.size * 1.1, grows: 2.2,
+          life: 1.6, dark: 0.55, strength: 0.4 });
       }
       const ground = groundHeight(lump.x, lump.z);
       if (lump.y < ground + lump.size * 0.4 && lump.speedY < 0) {
@@ -236,7 +252,8 @@ function landLump(data, lump, ground) {
   lump.landed = 0;
   lump.y = ground + lump.size * 0.35;
   for (let k = 0; k < 3; k += 1) {
-    addPuff(data, lump.x, ground + 1, lump.z, 3, lump.size * 1.5, 1.5, 4, 0.6);
+    addPuff(data, { x: lump.x, y: ground + 1, z: lump.z, rise: 2, size: lump.size * 1.6, grows: 1.8,
+      life: 3, dark: 0.45, strength: 0.5 });
   }
   lump.obstacle = { x: lump.x, z: lump.z, radius: lump.size * 0.9, top: lump.y + lump.size * 0.6 };
   obstacles.moving.push(lump.obstacle);
@@ -282,31 +299,31 @@ function moveFlames(data, seconds) {
   }
 }
 
-/** Puffs rise, grow, drift with the wind and at last shrink away. */
-function movePuffs(data, seconds) {
+/** Puffs rise, grow, turn slowly and drift with the wind. Returns those that are not old yet. */
+function movePuffs(list, seconds) {
   const kept = [];
-  for (const puff of data.puffList) {
+  for (const puff of list) {
     puff.age += seconds;
     puff.y += puff.rise * seconds;
     puff.rise *= Math.exp(-seconds * 0.12);
     puff.x += (puff.driftX + 3) * seconds;
     puff.z += puff.driftZ * seconds;
+    puff.turn += puff.spin * seconds;
     puff.size += puff.grows * seconds;
     if (puff.age < puff.life) {
       kept.push(puff);
     }
   }
-  data.puffList = kept;
+  return kept;
 }
 
 const lumpTurn = new THREE.Quaternion();
 const lumpEuler = new THREE.Euler();
 
-/** The new places of all lumps and puffs for the graphics card. */
-function showVolcano(data) {
-  const { lumps, puffs } = data;
+/** The new places of all lumps for the graphics card. */
+function showLumps({ lumps, lumpList }) {
   const heat = lumps.geometry.attributes.heat;
-  data.lumpList.forEach((lump, i) => {
+  lumpList.forEach((lump, i) => {
     lumpEuler.set(lump.turn, lump.turn * 0.7, 0);
     lumpTurn.setFromEuler(lumpEuler);
     placeSpot.set(lump.x, lump.y, lump.z);
@@ -315,31 +332,42 @@ function showVolcano(data) {
     const cooling = lump.landed < 0 ? 0 : lump.landed / LUMP_GLOW;
     heat.array[i] = clamp(1 - cooling, 0, 1);
   });
-  lumps.count = data.lumpList.length;
+  lumps.count = lumpList.length;
   lumps.instanceMatrix.needsUpdate = true;
   heat.needsUpdate = true;
+}
 
-  data.puffList.forEach((puff, i) => {
-    const shrink = smoothstep(puff.life, puff.life * 0.6, puff.age)
-      * smoothstep(0, 0.6, puff.age);
+/** The new places, colors and strengths of all puffs. The farthest are drawn first, because one
+    looks through them. */
+function showSmoke({ smoke, ashList, smokeList }) {
+  const { look } = smoke.geometry.attributes;
+  const { x, y, z } = camera.position;
+  const puffs = [...ashList, ...smokeList];
+  for (const puff of puffs) {
+    puff.away = Math.hypot(puff.x - x, puff.y - y, puff.z - z);
+  }
+  puffs.sort((a, b) => b.away - a.away);
+  const light = lerp(0.22, 1, weather.userData.daylight);
+  placeTurn.identity();
+  puffs.forEach((puff, i) => {
     placeSpot.set(puff.x, puff.y, puff.z);
-    placeSize.set(puff.size, puff.size * 0.85, puff.size).multiplyScalar(Math.max(0.01, shrink));
-    placeTurn.setFromAxisAngle(UP_AXIS, puff.turn);
-    puffs.setMatrixAt(i, placeMatrix.compose(placeSpot, placeTurn, placeSize));
-    const grey = lerp(1, 0.36, puff.dark);
+    placeSize.setScalar(puff.size);
+    smoke.setMatrixAt(i, placeMatrix.compose(placeSpot, placeTurn, placeSize));
+    const grey = lerp(0.95, 0.2, puff.dark) * light;
     placeColor.setRGB(grey, grey * 0.97, grey * 0.95, THREE.SRGBColorSpace);
     if (puff.isAsh) {
       placeColor.lerp(FIRE_GLOW, 0.75 * smoothstep(5, 0, puff.age));   // the fire below lights it
     }
-    puffs.setColorAt(i, placeColor);
+    smoke.setColorAt(i, placeColor);
+    // It comes and goes slowly
+    const share = smoothstep(0, 0.12, puff.age / puff.life)
+      * smoothstep(1, 0.5, puff.age / puff.life);
+    look.setXY(i, puff.turn, puff.strength * share);
   });
-  puffs.count = data.puffList.length;
-  const isNear = distanceToVolcano(camera.position.x, camera.position.z) < PUFFS_FINE;
-  puffs.geometry = isNear ? data.puffShapes.near : data.puffShapes.far;
-  puffs.instanceMatrix.needsUpdate = true;
-  if (puffs.instanceColor !== null) {
-    puffs.instanceColor.needsUpdate = true;
-  }
+  smoke.count = puffs.length;
+  smoke.instanceMatrix.needsUpdate = true;
+  smoke.instanceColor.needsUpdate = true;
+  look.needsUpdate = true;
 }
 
 /** For every picture: steam or an eruption, flying lumps and the ash cloud. */
@@ -360,10 +388,11 @@ function moveVolcano(group, seconds, time) {
       data.nextLump = 0.15 + volcanoRandom() * 0.3;
     }
     // A thick column of dark ash, and fire at its foot
-    if (volcanoRandom() < seconds * 11) {
-      addPuff(data, top.x + (volcanoRandom() - 0.5) * 40, top.y - 15,
-        top.z + (volcanoRandom() - 0.5) * 40, 32 + volcanoRandom() * 18,
-        14 + volcanoRandom() * 10, 6, 18 + volcanoRandom() * 6, 0.8 + 0.2 * volcanoRandom(), true);
+    if (volcanoRandom() < seconds * 6) {
+      addPuff(data, { x: top.x + (volcanoRandom() - 0.5) * 40, y: top.y - 15,
+        z: top.z + (volcanoRandom() - 0.5) * 40, rise: 32 + volcanoRandom() * 18,
+        size: 18 + volcanoRandom() * 16, grows: 5, life: 18 + volcanoRandom() * 6,
+        dark: 0.75 + 0.2 * volcanoRandom(), strength: 0.92, isAsh: true });
     }
     if (volcanoRandom() < seconds * 14) {
       addFlame(data);
@@ -376,15 +405,18 @@ function moveVolcano(group, seconds, time) {
     // Between eruptions only a little white steam
     data.nextPuff -= seconds;
     if (data.nextPuff <= 0) {
-      addPuff(data, top.x + (volcanoRandom() - 0.5) * 40, VOLCANO.floor + 20,
-        top.z + (volcanoRandom() - 0.5) * 40, 9, 8, 2.5, 16, 0.1);
+      addPuff(data, { x: top.x + (volcanoRandom() - 0.5) * 40, y: VOLCANO.floor + 12,
+        z: top.z + (volcanoRandom() - 0.5) * 40, rise: 9, size: 9, grows: 2.8, life: 16, dark: 0.1,
+        strength: 0.3 });
       data.nextPuff = 1.2 + volcanoRandom();
     }
   }
   moveLumps(data, seconds);
-  movePuffs(data, seconds);
+  data.ashList = movePuffs(data.ashList, seconds);
+  data.smokeList = movePuffs(data.smokeList, seconds);
   moveFlames(data, seconds);
-  showVolcano(data);
+  showLumps(data);
+  showSmoke(data);
   data.shake *= Math.exp(-seconds * 2.5);
 }
 

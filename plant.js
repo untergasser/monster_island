@@ -78,7 +78,7 @@ function movePlant(creature, seconds, time) {
     holdPet(creature, time);
   }
   creature.holding = player.caught === creature || creature.heldPet !== null;
-  const canSnap = game.isRunning && time >= creature.plantPause && !creature.holding;
+  const canSnap = isPlayerThere() && time >= creature.plantPause && !creature.holding;
   const pet = canSnap ? nearestPet(PLANT_REACH, creature.x, creature.z) : null;
   if (pet !== null && Math.abs(pet.y - creature.y) < 2) {
     Object.assign(pet, { heldBy: creature, heldAt: time });
@@ -93,6 +93,10 @@ function movePlant(creature, seconds, time) {
 }
 
 WAYS.plant = movePlant;
+RETURNS.plant = (creature) => {
+  creature.y = groundHeight(creature.x, creature.z);
+  creature.plantPause = 0;
+};
 
 /** She is in its jaws: with a sword she frees herself, else after ten seconds it costs a heart.
     Either way she is thrown out. */
@@ -101,15 +105,20 @@ function holdInPlant(command, time) {
   const [x, y, z] = plantMouth(plant);
   Object.assign(player, { x, y: y - 0.9, z, speed: 0, fallSpeed: 0, isOnGround: true,
     heading: plant.heading + Math.PI });
-  const freesHerself = command.wantsJump && player.hasSword;
+  const freesHerself = (command.wantsJump || command.wantsStrike) && player.hasSword;
   const isTooLong = time - player.caughtAt >= HELD_TIME;
   if (!freesHerself && !isTooLong) {
     return;
   }
+  player.caught = null;
   if (isTooLong) {
     hitPlayer(time, 'plant');
+    if (player.sleep !== null) {
+      return;                                   // that was her last heart
+    }
+  } else {
+    hurtCreature(plant, time, true);
   }
-  player.caught = null;
   plant.plantPause = time + PLANT_PAUSE;
   const outX = Math.sin(plant.heading) * 7;
   const outZ = Math.cos(plant.heading) * 7;
@@ -118,20 +127,26 @@ function holdInPlant(command, time) {
 
 /** She picks up a floating sword when she walks into it. It floats there again after a
     while. */
+function pickUpSword(creature, time) {
+  if (creature.isHidden && time >= creature.swordBack) {
+    creature.isHidden = false;
+  }
+  const isNear = Math.hypot(creature.x - player.x, creature.z - player.z) < 1.3
+    && Math.abs(creature.y - player.y - 1) < 1.5;
+  if (!creature.isHidden && isNear && !player.hasSword && player.plane === null) {
+    player.hasSword = true;
+    creature.isHidden = true;
+    creature.swordBack = time + SWORD_BACK;
+  }
+}
+
+/** For every picture: the swords on the island, and the one in its pen on the field. */
 function pickUpSwords(time) {
-  for (const creature of creatures) {
-    if (creature.kind.way !== 'item') {
-      continue;
-    }
-    if (creature.isHidden && time >= creature.swordBack) {
-      creature.isHidden = false;
-    }
-    const isNear = Math.hypot(creature.x - player.x, creature.z - player.z) < 1.3
-      && Math.abs(creature.y - player.y - 1) < 1.5;
-    if (!creature.isHidden && isNear && !player.hasSword) {
-      player.hasSword = true;
-      creature.isHidden = true;
-      creature.swordBack = time + SWORD_BACK;
+  for (const list of [creatures, showcase.creatures]) {
+    for (const creature of list) {
+      if (creature.kind.way === 'item') {
+        pickUpSword(creature, time);
+      }
     }
   }
 }

@@ -18,8 +18,8 @@ const path = require('node:path');
 const { openGame } = require('./browser.js');
 
 const FOLDER = path.join(__dirname, 'tests');
-// So many tests run at the same time, each in its own browser. More are not faster
-const AT_ONCE = Math.max(1, Math.min(4, Math.floor(cpus().length / 2)));
+// So many tests run at the same time, each in its own browser, which needs about 600 MB
+const AT_ONCE = Math.max(1, Math.min(3, Math.floor(cpus().length / 2)));
 const LONGEST_TEST = 120;     // seconds: a test that takes longer hangs
 
 const started = Date.now();

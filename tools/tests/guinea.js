@@ -38,15 +38,16 @@ module.exports = async (browser, check) => {
   await browser.run(() => {
     const [rex] = tester.all('T-Rex');
     const { x, z } = tester.openPlaceNear(rex.x, rex.z, 12);
-    Object.assign(rex, { x, z, y: groundHeight(x, z) });
+    Object.assign(rex, { x, z, y: groundHeight(x, z), homeX: x, homeZ: z });
     Object.assign(tester.pig, { x: x + 5, z, y: groundHeight(x + 5, z) });
     tester.put(x + 9, z);
     tester.heal();
   });
-  const isLost = await browser.playUntil(() => tester.pig.isHidden === true, 20);
-  check('a T-Rex bites the guinea pig first: it is lost, her hearts stay', isLost
+  const isLost = await browser.playUntil(() => tester.pig.fallen !== null, 20);
+  check('a T-Rex bites the guinea pig first: it falls over, her hearts stay', isLost
     && await browser.run(() => player.hearts === 5 && tester.pig.pet === false));
   await browser.run(() => tester.put(START.x, START.z));
+  await browser.playUntil(() => tester.pig.isHidden === true, 20);
   const isBack = await browser.playUntil(() => tester.pig.isHidden === false, 130);
   const wayFromHome = await browser.run(() => Math.hypot(tester.pig.x - tester.pig.homeX,
     tester.pig.z - tester.pig.homeZ));

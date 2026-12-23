@@ -9,6 +9,7 @@
 
 const SHOT_GRAVITY = 9.81;
 const MAX_SHOTS = 80;
+const CLAW_STUCK = 5;             // seconds that a claw sticks in the ground
 const MAX_SPARKS = 320;
 
 /** The kinds of shots: size, speed along the ground, color of the shot and of its sparks. */
@@ -21,11 +22,13 @@ const SHOT_KINDS = {
     sparkTo: [0.35, 0.12, 0.08] },
   claw: { size: 0.07, speed: 15, color: [1, 0.95, 0.45], sparkFrom: [1, 0.95, 0.5],
     sparkTo: [0.9, 0.7, 0.1] },
+  water: { size: 0.1, speed: 1, color: [0.8, 0.95, 1], sparkFrom: [0.95, 1, 1],
+    sparkTo: [0.35, 0.7, 0.85] },
 };
 
 /** Animals and things: no monster attacks them, but the guinea pigs that follow the player. */
-const NOT_MONSTERS = ['Pferd', 'Meerschweinchen', 'Schmetterling', 'Flugzeugwesen', 'Koralle',
-  'Seerose', 'Schwert', 'Schwert in der Vitrine'];
+const NOT_MONSTERS = ['Pferd', 'Meerschweinchen', 'Schmetterling', 'Flugzeug', 'Koralle',
+  'Seerose', 'Schwert', 'Schwert in der Vitrine', 'Boot'];
 
 const shotRandom = createRandom(4242);
 
@@ -48,7 +51,7 @@ function isEnemy(attacker, other) {
   const isAnimal = NOT_MONSTERS.includes(other.kind.name) && other.pet !== true;
   const areFriends = isOnHerSide(attacker) && isOnHerSide(other);
   return other !== attacker && other.kind !== attacker.kind && !isAnimal && !areFriends
-    && other.isHidden !== true && other.figure.visible
+    && other.isHidden !== true && other.fallen === null && other.figure.visible
     && (!attacker.kind.huntsOnGround || isInReach(other));
 }
 
@@ -81,7 +84,7 @@ function playerOrPet(attacker, range) {
   }
   const distance = Math.hypot(player.x - attacker.x, player.z - attacker.z);
   const isNear = distance < range && player.cave === null;
-  return game.isRunning && isNear ? player : null;
+  return isPlayerThere() && isNear ? player : null;
 }
 
 /** The nearest one to attack within range of a place (where the attacker is, if not given):
@@ -95,7 +98,7 @@ function findEnemy(attacker, range, x = attacker.x, y = attacker.y, z = attacker
   }
   let best = null;
   let bestDistance = range;
-  if (!isFriend && game.isRunning && player.cave === null && Math.abs(player.y - y) < 8) {
+  if (!isFriend && isPlayerThere() && player.cave === null && Math.abs(player.y - y) < 8) {
     const distance = Math.hypot(player.x - x, player.z - z);
     if (distance < bestDistance) {
       best = player;
@@ -118,9 +121,11 @@ function findEnemy(attacker, range, x = attacker.x, y = attacker.y, z = attacker
 /** Where a target is, at the height of its body. null if it is gone or in a cave. */
 function placeOf(target) {
   if (target === player) {
-    return player.cave === null ? { x: player.x, y: player.y + 1, z: player.z } : null;
+    const isOutside = isPlayerThere() && player.cave === null;
+    return isOutside ? { x: player.x, y: player.y + 1, z: player.z } : null;
   }
-  if (target === null || target.isHidden === true || !target.figure.visible) {
+  if (target === null || target.isHidden === true || target.fallen !== null
+      || !target.figure.visible) {
     return null;
   }
   return middleOf(target);
@@ -138,7 +143,7 @@ function middleOf(target) {
     her, if the middle of the body is nearer than reach. */
 function hitAround(point, reach, time, type) {
   const targets = followingPets();
-  if (player.cave === null) {
+  if (isPlayerThere() && player.cave === null) {
     targets.push(player);
   }
   for (const target of targets) {
@@ -149,8 +154,8 @@ function hitAround(point, reach, time, type) {
   }
 }
 
-/** Only one shot of a volley can hit the same one: the player or a guinea pig that follows
-    her (see hitTarget() in guinea.js). Monsters are not hurt. */
+/** Only one shot of a volley can hit the same one: the player, a guinea pig that follows her or
+    another monster (see hitTarget() in guinea.js). */
 function hitOnce(shot, target, time) {
   const hitOnes = shot.volley.hitOnes ?? [];
   if (!hitOnes.includes(target)) {
@@ -171,13 +176,37 @@ function makeGlowCopies(shape, count) {
   return copies;
 }
 
+/** A claw of the Antennenmonster flies like a small dagger: a straight yellow blade with a ridge
+    in the middle, two sharp white edges and a pointed tip, which looks to +z. */
+function clawShape() {
+  const shapes = new Shapes('metal');
+  shapes.sheet(16, 8, '#ffc81e', {
+    at: (u, v) => {
+      const wide = 0.046 * smoothstep(-0.12, 0.2, u) * Math.min(1, (1 - u) / 0.72);
+      return [0, v * wide + 0.012 * Math.sin(u * Math.PI), -0.17 + 0.5 * u];
+    },
+    thick: (u, v) => 0.017 * (1 - Math.abs(v)) * (1 - 0.6 * u) + 0.0006,
+    paint: (u, v, color) => {
+      color.multiplyScalar(lerp(0.7, 1.1, u));
+      color.lerp(new THREE.Color('#fffbe8'), 0.85 * Math.max(smoothstep(0.5, 0.95, Math.abs(v)),
+        smoothstep(0.75, 1, u)));
+    },
+  });
+  shapes.feel = 'horn';
+  shapes.tube([[0, 0, -0.27], [0, 0, -0.22], [0, 0.002, -0.15]], [0.017, 0.023, 0.026], '#a8640f');
+  return shapes.finish();
+}
+
 function buildShots() {
   const group = new THREE.Group();
   group.name = 'shots';
   const balls = makeGlowCopies(new THREE.IcosahedronGeometry(1, 1), MAX_SHOTS);
   const sparks = makeGlowCopies(new THREE.IcosahedronGeometry(1, 0), MAX_SPARKS);
-  group.add(balls, sparks);
-  group.userData = { balls, sparks, shotList: [], sparkList: [] };
+  const claws = new THREE.InstancedMesh(clawShape(), FIGURE_MATERIAL, MAX_SHOTS);
+  claws.frustumCulled = false;
+  claws.count = 0;
+  group.add(balls, sparks, claws);
+  group.userData = { balls, sparks, claws, shotList: [], sparkList: [], stuckClaws: [] };
   return group;
 }
 
@@ -237,6 +266,11 @@ function nearestOnWay(shot, fromX, fromY, fromZ, x, y, z) {
   return Math.hypot(fromX + wayX * part - x, fromY + wayY * part - y, fromZ + wayZ * part - z);
 }
 
+/** A claw that hits nobody sticks in the ground for a moment. */
+function stickInGround(shot, ground, time) {
+  shots.userData.stuckClaws.push({ ...shot, y: ground + 0.06, until: time + CLAW_STUCK });
+}
+
 /** Does a shot hit the player, a monster, the ground or the water on its way since the last
     picture? Then it bursts. */
 function burstsNow(shot, time, fromX, fromY, fromZ) {
@@ -244,7 +278,8 @@ function burstsNow(shot, time, fromX, fromY, fromZ) {
   if (!shot.isHarmless) {
     const bodyY = player.y + (player.isSwimming ? 1.1 : 0.9);
     const toPlayer = nearestOnWay(shot, fromX, fromY, fromZ, player.x, bodyY, player.z);
-    if (player.cave === null && toPlayer < 0.75 + SHOT_KINDS[shot.type].size * 0.5) {
+    const isReached = toPlayer < 0.75 + SHOT_KINDS[shot.type].size * 0.5;
+    if (isPlayerThere() && player.cave === null && isReached) {
       hitOnce(shot, player, time);
       isHit = true;
     }
@@ -262,6 +297,10 @@ function burstsNow(shot, time, fromX, fromY, fromZ) {
   }
   const ground = groundHeight(shot.x, shot.z);
   const water = waterLevel(shot.x, shot.z);
+  if (shot.type === 'claw' && !isHit && shot.y < ground + 0.1 && ground > water) {
+    stickInGround(shot, ground, time);
+    return true;
+  }
   if (shot.y < ground + 0.1 || (water > ground && shot.y < water) || shot.age > 6) {
     isHit = true;
   }
@@ -284,7 +323,7 @@ function moveShots(seconds, time) {
     shot.x += shot.speedX * seconds;
     shot.y += shot.speedY * seconds;
     shot.z += shot.speedZ * seconds;
-    if (shot.type !== 'acid' && shotRandom() < seconds * 30) {
+    if (shot.type !== 'acid' && shot.type !== 'claw' && shotRandom() < seconds * 30) {
       addSparks(shot.type, shot.x, shot.y, shot.z, 1, 0.4);      // a tail of sparks
     }
     if (!burstsNow(shot, time, x, y, z)) {
@@ -292,6 +331,7 @@ function moveShots(seconds, time) {
     }
   }
   data.shotList = flying;
+  data.stuckClaws = data.stuckClaws.filter((claw) => time < claw.until);
   const glowing = [];
   for (const spark of data.sparkList) {
     spark.age += seconds;
@@ -307,10 +347,28 @@ function moveShots(seconds, time) {
   showShots(data, time);
 }
 
+const clawWay = new THREE.Vector3();
+const CLAW_FORWARD = new THREE.Vector3(0, 0, 1);
+
+/** Claws fly with their tips ahead, or stick in the ground. */
+function showClawShots({ claws, shotList, stuckClaws }) {
+  const all = [...shotList.filter((shot) => shot.type === 'claw'), ...stuckClaws];
+  claws.count = Math.min(all.length, MAX_SHOTS);
+  for (let i = 0; i < claws.count; i += 1) {
+    const claw = all[i];
+    clawWay.set(claw.speedX, claw.speedY, claw.speedZ).normalize();
+    placeSpot.set(claw.x, claw.y, claw.z);
+    placeTurn.setFromUnitVectors(CLAW_FORWARD, clawWay);
+    claws.setMatrixAt(i, placeMatrix.compose(placeSpot, placeTurn, placeSize.setScalar(1.25)));
+  }
+  claws.instanceMatrix.needsUpdate = true;
+}
+
 /** The new places, sizes and colors for the graphics card. */
 function showShots(data, time) {
   const { balls, sparks } = data;
-  data.shotList.forEach((shot, i) => {
+  const round = data.shotList.filter((shot) => shot.type !== 'claw');
+  round.forEach((shot, i) => {
     const kind = SHOT_KINDS[shot.type];
     placeSpot.set(shot.x, shot.y, shot.z);
     placeSize.setScalar(kind.size * (1 + 0.15 * Math.sin(time * 30 + i)));        // it flickers
@@ -318,6 +376,7 @@ function showShots(data, time) {
     balls.setMatrixAt(i, placeMatrix.compose(placeSpot, placeTurn, placeSize));
     balls.setColorAt(i, placeColor.setRGB(...kind.color, THREE.SRGBColorSpace));
   });
+  showClawShots(data);
   data.sparkList.forEach((spark, i) => {
     const kind = SHOT_KINDS[spark.type];
     const part = spark.age / spark.life;              // fading to another color, and smaller
@@ -329,8 +388,7 @@ function showShots(data, time) {
       lerp(kind.sparkFrom[1], kind.sparkTo[1], part), lerp(kind.sparkFrom[2], kind.sparkTo[2],
         part), THREE.SRGBColorSpace));
   });
-  for (const [copies, count] of [[balls, data.shotList.length],
-    [sparks, data.sparkList.length]]) {
+  for (const [copies, count] of [[balls, round.length], [sparks, data.sparkList.length]]) {
     copies.count = count;
     copies.instanceMatrix.needsUpdate = true;
     if (copies.instanceColor !== null) {

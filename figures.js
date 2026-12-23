@@ -12,8 +12,9 @@ const FAR_CELL = 2.3;         // the squares of the skin for far away are so man
 const NO_TURN = new THREE.Matrix4();
 
 /** Marks a bone as moving. type: 'walk' swings with the steps, 'knee' bends while its leg swings
-    forward, 'flap' and 'wave' go with the time, 'spin' turns on and on, 'pulse' makes it bigger
-    and smaller, 'blink' closes eyelids now and then. axis: 'x', 'y' or 'z'. more: rest: its
+    forward, 'flap' and 'wave' go with the time, 'spin' and 'steer' are the propeller and the
+    flaps of the airplane (plane.js), 'pulse' makes it bigger and smaller, 'blink' closes
+    eyelids now and then. axis: 'x', 'y' or 'z'. more: rest: its
     angles when it does not move, and other marks, see moveBones() in creatures.js. */
 function moves(bone, type, axis, amount, phase = 0, speed = 1, more = {}) {
   const { rest, ...marks } = more;

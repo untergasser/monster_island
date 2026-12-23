@@ -29,14 +29,14 @@ const sky = buildSky(scene.fog);
 const nature = buildNature();
 const volcano = buildVolcano();
 scene.add(ground, caves, water, sky, nature, volcano, shots, weather, meatPieces, spears, webs,
-  dandelions, shadows);
+  dandelions, shadows, buildRunway());
 placePlayer(scene);
 makeCreatures();
 scatterMeat();
 scatterDandelions();
 const showcase = buildShowcase(scene);
 
-const game = { isRunning: false, isPaused: false, time: 0, frame: 0, caveLight: 0,
+const game = { isRunning: false, isPaused: false, time: 0, frame: 0, caveLight: 0, farSight: 0,
   lastCave: null };
 
 function fitToWindow() {
@@ -72,7 +72,10 @@ function lightTheWorld(seconds) {
   // The haze: light blue, reddish at dusk, grey in the rain, dark blue at night
   scene.fog.color.copy(DAY_HAZE).lerp(DUSK_HAZE, data.dusk * 0.5)
     .lerp(RAIN_HAZE, data.wetness * 0.85).lerp(NIGHT_HAZE, night);
-  scene.fog.density = lerp(0.00105, 0.0018, data.wetness);
+  // From the airplane one sees farther, the higher the more
+  const farSight = player.plane === null ? 0 : smoothstep(40, 350, player.y);
+  game.farSight = lerp(game.farSight, farSight, Math.min(1, seconds * 1.5));
+  scene.fog.density = lerp(0.00105, 0.0018, data.wetness) * (1 - 0.5 * game.farSight);
   // The sun by day and the moon at night are the same light
   sunLight.color.copy(SUN_COLOR).lerp(DUSK_COLOR, data.dusk).lerp(MOON_COLOR, night);
   sunLight.position.copy(night > 0.5 ? MOON_PLACE : SUN_PLACE);
@@ -109,11 +112,15 @@ function lightTheWorld(seconds) {
   }
 }
 
-/** Shows the name of a cave for a moment when one goes in. */
+/** Shows a few words for a moment: the name of a cave when one goes in, or what to press. */
 function showPlaceName(name) {
   const label = byId('place');
-  label.textContent = name ?? '';
-  label.classList.toggle('shown', name !== null);
+  label.classList.remove('shown');
+  if (name !== null) {
+    label.textContent = name;
+    void label.offsetWidth;             // so that it fades from the beginning again
+    label.classList.add('shown');
+  }
 }
 
 function showHearts() {
@@ -141,6 +148,7 @@ function drawFrame(seconds) {
     isLooking: false, wayKeys: '' };
   if (game.isRunning) {
     movePlayer(seconds, step, view.angle);
+    moveStrike(game.time);
   }
   buildNextFineSkin();
   fireTime.value = game.time;
@@ -155,16 +163,18 @@ function drawFrame(seconds) {
   pickUpSwords(game.time);
   moveDandelions(game.time);
   document.body.classList.toggle('has-meat', player.meat > 0);
+  document.body.classList.toggle('has-sword', player.hasSword);
+  document.body.classList.toggle('flying', player.plane !== null);
   moveVolcano(volcano, seconds, game.time);
   moveCamera(camera, seconds, step);
   shakeCamera(camera, volcano);
   moveWeather(seconds, game.time, camera.position);
   drawBolts(seconds, camera.position);
   lightTheWorld(seconds);
-  water.userData.uniforms.time.value = game.time;
+  moveWater(water, game.time, camera.position);
   sky.position.copy(camera.position);
   updateGround(ground, camera.position);
-  moveNature(nature, seconds, camera.position);
+  moveNature(nature, seconds, camera.position, flightHeight() > GRASS_SEEN);
   if (game.frame % 6 === 0) {
     drawMap(creatureDots());
   }

@@ -141,6 +141,21 @@ body {
 }
 
 
+/* All hearts gone: it gets dark until she wakes up on the meadow at the start */
+#dark {
+  position: fixed;
+  inset: 0;
+  background: #0b0f1c;
+  opacity: 0;
+  transition: opacity 0.9s;
+  pointer-events: none;
+}
+
+.asleep #dark {
+  opacity: 1;
+}
+
+
 /* ----- Touch: stick and jump button ----- */
 #stick {
   position: fixed;
@@ -200,12 +215,58 @@ body {
   display: block;
 }
 
-#throw svg {
+#throw svg,
+#strike svg {
   width: 34px;
   height: 34px;
   fill: currentColor;
 }
 
+/* The sword button above the jump button, only while she has a sword */
+#strike {
+  position: fixed;
+  right: 34px;
+  bottom: 128px;
+  display: none;
+  width: 72px;
+  height: 72px;
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  background: rgba(70, 74, 92, 0.85);
+  color: #ffffff;
+  touch-action: none;
+}
+
+.touch.has-sword #strike {
+  display: block;
+}
+
+/* The button to fly lower beside the jump button, which then flies higher. There is nothing to
+   throw or to strike in the airplane */
+#sink {
+  position: fixed;
+  right: 124px;
+  bottom: 28px;
+  display: none;
+  width: 84px;
+  height: 84px;
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  background: rgba(47, 111, 179, 0.85);
+  color: #ffffff;
+  touch-action: none;
+}
+
+.touch.flying #sink {
+  display: block;
+}
+
+.touch.flying #throw,
+.touch.flying #strike {
+  display: none;
+}
+
+#sink svg,
 #jump svg {
   width: 40px;
   height: 40px;
@@ -244,9 +305,9 @@ body {
   position: fixed;
   top: 50%;
   left: 50%;
-  width: min(640px, 92vw);
-  max-height: 92vh;
-  padding: 24px 30px;
+  width: min(840px, 94vw);
+  max-height: 94vh;
+  padding: 14px 30px 18px;
   overflow: auto;
   border: 5px solid #f2cf2d;
   border-radius: 24px;
@@ -262,14 +323,19 @@ body {
   line-height: 1.1;
 }
 
+#intro p {
+  margin: 10px 0;
+}
+
 #intro .controls {
   font-size: 15px;
+  line-height: 1.35;
   text-align: left;
 }
 
 #start {
-  margin-top: 10px;
-  padding: 12px 40px;
+  margin-top: 4px;
+  padding: 10px 40px;
   border: 0;
   border-radius: 40px;
   background: #4fae47;
@@ -310,9 +376,9 @@ body {
   text-align: center;
 }
 
-/* The help is wider, so that it fits on most screens without scrolling */
+/* The help is wider and has two columns, so that it fits on most screens without scrolling */
 #paused .panel.wide {
-  width: min(880px, 94vw);
+  width: min(1120px, 95vw);
   padding: 12px 22px;
 }
 
@@ -329,9 +395,18 @@ body {
 }
 
 #helpText {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 0 28px;
   font-size: 15px;
   line-height: 1.35;
   text-align: left;
+}
+
+@media (max-width: 860px) {
+  #helpText {
+    display: block;
+  }
 }
 
 #helpText table {

@@ -47,6 +47,14 @@ function paintMapBase() {
   }
   pen.putImageData(picture, 0, 0);
 
+  // The runway: a grey line with a white edge
+  const [west, middle] = toMap(RUNWAY.x - RUNWAY.halfWidth, RUNWAY.z, MAP_PIXELS);
+  const [east] = toMap(RUNWAY.x + RUNWAY.halfWidth, RUNWAY.z, MAP_PIXELS);
+  pen.fillStyle = '#ffffff';
+  pen.fillRect(west - 1, middle - 3, east - west + 2, 6);
+  pen.fillStyle = '#5d6066';
+  pen.fillRect(west, middle - 2, east - west, 4);
+
   // Cave entrances: dark arches
   for (const cave of CAVES) {
     const ends = cave.isOpenAtEnd ? [cave.points[0], cave.points.at(-1)] : [cave.points[0]];
@@ -70,7 +78,28 @@ function toMap(x, z, size) {
   return [(x / GROUND_SIZE + 0.5) * size, (z / GROUND_SIZE + 0.5) * size];
 }
 
-/** creatures: [{ x, z, color, isBig }] for the dots. */
+/** The airplane from above: a body, two wings and a tail, in the direction in which it flies. */
+function drawPlaneSign(pen, px, py, heading, size) {
+  pen.save();
+  pen.translate(px, py);
+  pen.rotate(-heading + Math.PI);
+  pen.scale(size / 40, size / 40);
+  pen.lineCap = 'round';
+  for (const [color, wider] of [['#ffffff', 0.16], ['#e2302c', 0]]) {
+    pen.strokeStyle = color;
+    for (const [fromX, fromY, toX, toY, width] of [[0, -0.8, 0, 0.8, 0.24], [-0.8, -0.2, 0.8, -0.2,
+      0.28], [-0.32, 0.75, 0.32, 0.75, 0.18]]) {
+      pen.lineWidth = width + 2 * wider;
+      pen.beginPath();
+      pen.moveTo(fromX, fromY);
+      pen.lineTo(toX, toY);
+      pen.stroke();
+    }
+  }
+  pen.restore();
+}
+
+/** creatures: [{ x, z, color, isBig, isPlane, heading }] for the dots. */
 function drawMap(creatures) {
   const canvas = document.getElementById('map');
   const pen = canvas.getContext('2d');
@@ -79,8 +108,12 @@ function drawMap(creatures) {
     mapState.base = paintMapBase();
   }
   pen.drawImage(mapState.base, 0, 0, size, size);
-  for (const { x, z, color, isBig } of creatures) {
+  for (const { x, z, color, isBig, isPlane, heading } of creatures) {
     const [px, py] = toMap(x, z, size);
+    if (isPlane) {
+      drawPlaneSign(pen, px, py, heading, size);
+      continue;
+    }
     pen.fillStyle = color;
     pen.strokeStyle = '#ffffff';
     pen.lineWidth = size / 400;

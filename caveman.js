@@ -191,7 +191,7 @@ function spearTarget(creature) {
     return pet;
   }
   const distance = Math.hypot(player.x - creature.x, player.z - creature.z);
-  return distance < SPEAR_RANGE ? player : null;
+  return isPlayerThere() && distance < SPEAR_RANGE ? player : null;
 }
 
 /** For every update of a Neandertaler: fetching a new spear, aiming and throwing, or walking
@@ -217,6 +217,12 @@ function moveCaveman(creature, seconds, time) {
 }
 
 WAYS.caveman = moveCaveman;
+RETURNS.caveman = (creature) => {
+  const { home } = creature.caveman;
+  Object.assign(creature.caveman, { isInside: false, wantsInside: false, aimLeft: 0, timer: 0 });
+  Object.assign(creature, { x: home.x, z: home.z, y: groundHeight(home.x, home.z), cave: null,
+    hasSpear: true });
+};
 
 const SPEAR_FORWARD = new THREE.Vector3(0, 0, 1);
 const spearWay = new THREE.Vector3();
@@ -230,7 +236,7 @@ function pointSpear(spear) {
 /** Whom a flying spear hits on its way since the last picture: the player or a guinea pig
     that follows her. null if nobody. */
 function hitBySpear(spear, from) {
-  const targets = [player, ...followingPets()];
+  const targets = isPlayerThere() ? [player, ...followingPets()] : followingPets();
   for (const target of targets) {
     const middle = middleOf(target);
     if (nearestOnWay(spear, from.x, from.y, from.z, middle.x, middle.y, middle.z) < SPEAR_HIT) {

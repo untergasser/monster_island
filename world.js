@@ -33,7 +33,10 @@ const COLORS = {
   snow: new THREE.Color('#f6f9ff'),
   lawn: new THREE.Color('#98d65a'),
   path: new THREE.Color('#dccca4'),
+  asphalt: new THREE.Color('#5d6066'),
 };
+
+const RUNWAY_HALF = 8;          // half the width of the asphalt of the runway, in meters
 
 const rockColor = new THREE.Color();
 
@@ -124,6 +127,17 @@ function groundColor(x, z, height, steep, target) {
     const path = Math.abs(x - SHOWCASE.x) < 3.2 && field < 0;
     if (path) {
       color.copy(COLORS.path);
+    }
+  }
+  // A path to the runway, and mown grass around it. Its picture lies on top, see runway.js
+  const toPath = distanceToLine(x, z, START.x + 3, START.z, RUNWAY.x - RUNWAY.halfWidth + 4,
+    RUNWAY.z - RUNWAY_HALF);
+  color.lerp(COLORS.path, smoothstep(3.6, 2.2, toPath));
+  const strip = outsideOfBox(x, z, RUNWAY, 4);
+  if (strip < 12) {
+    color.lerp(COLORS.lawn, smoothstep(12, 0, strip));
+    if (strip < 0 && Math.abs(z - RUNWAY.z) < RUNWAY_HALF) {
+      color.copy(COLORS.asphalt);
     }
   }
   // Trodden earth in front of the caves

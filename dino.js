@@ -75,22 +75,27 @@ function whipAway(creature, target, seconds, time) {
     flingPlayer(speedX, speedZ);
   } else {
     flingCreature(target, speedX, speedZ);
+    if (target.pet !== true) {
+      hurtCreature(target, time);                 // a guinea pig is hit when it lands
+    }
   }
   creature.dino.nextWhip = time + WHIP_PAUSE;
   creature.dino.reach = WHIP_REACH;
+  creature.huntTime = 0;
 }
 
 /** In its cave: to and fro, or after the player if she is in the same cave; at night out. */
 function walkInCave(creature, seconds, time) {
   const dino = creature.dino;
   const total = dino.cave.lengths.at(-1);
-  const inCave = player.cave === null ? null : player.cave;
+  const inCave = isPlayerThere() ? player.cave : null;
   if (inCave !== null && inCave.cave === dino.cave) {
     // She is in its cave: it runs along the tunnel toward her
     const herAlong = dino.cave.lengths[inCave.segment] + inCave.part
       * (dino.cave.lengths[inCave.segment + 1] - dino.cave.lengths[inCave.segment]);
     const toHer = herAlong - dino.along;
-    if (Math.abs(toHer) < DINO_CHASE) {
+    const target = Math.abs(toHer) < DINO_CHASE ? player : null;
+    if (staysOnHunt(creature, target, seconds, time, { x: player.x, z: player.z, reach: 1 })) {
       if (Math.hypot(player.x - creature.x, player.z - creature.z) < WHIP_REACH) {
         whipAway(creature, player, seconds, time);
       } else {
@@ -131,7 +136,8 @@ function huntOutside(creature, seconds, time) {
     return;
   }
   const victim = creature.isSeen ? findEnemy(creature, DINO_CHASE) : null;
-  if (victim !== null) {
+  const area = { x: door.x, z: door.z, reach: DINO_ROAM * 1.15 };
+  if (staysOnHunt(creature, victim, seconds, time, area)) {
     const dx = victim.x - creature.x;
     const dz = victim.z - creature.z;
     if (Math.hypot(dx, dz) < dino.reach) {
@@ -199,6 +205,12 @@ function moveDino(creature, seconds, time) {
 }
 
 WAYS.dino = moveDino;
+RETURNS.dino = (creature) => {
+  creature.cave = creature.dino.cave;
+  Object.assign(creature.dino, { state: 'cave', along: 15, direction: 1 });
+  creature.whipping = 0;
+  followTunnel(creature, 0, 0);
+};
 
 /** The Dunkeldino of the field shows its whip at the end of its way. */
 function showWhip(creature, seconds) {

@@ -57,6 +57,10 @@ const RIVER = [
 const SHOWCASE = { x: 30, z: 975, halfWidth: 40, halfLength: 128, level: 6 };
 const SHOWCASE_POOL = { x: 30, z: 866, halfWidth: 36, halfLength: 13, level: 5.6, depth: 2.6 };
 
+/** The runway beside the start, high above the beach: a flat strip from west to east, on which
+    the airplane starts and lands (plane.js). */
+const RUNWAY = { x: 190, z: 1143, halfWidth: 118, halfLength: 12, level: 14.4 };
+
 /** Where the player begins: at the south end of the field, looking north along it. */
 const START = { x: 30, z: 1095, heading: Math.PI };
 
@@ -615,6 +619,17 @@ function outsideOfBox(x, z, box, round) {
   return Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) + Math.min(Math.max(dx, dz), 0) - round;
 }
 
+/** The runway is flat, and so is the grass beside it. */
+function shapeRunway(height, x, z) {
+  return lerp(height, RUNWAY.level, smoothstep(26, 2, outsideOfBox(x, z, RUNWAY, 4)));
+}
+
+/** On the runway, beside it and where the airplane comes down at both of its ends nothing may
+    stand in the way. */
+function isInFlightWay(x, z) {
+  return Math.abs(x - RUNWAY.x) < RUNWAY.halfWidth + 110 && Math.abs(z - RUNWAY.z) < 22;
+}
+
 /** The field is flat, with a pool at its north end. */
 function shapeShowcase(height, x, z) {
   const outside = outsideOfBox(x, z, SHOWCASE, 12);
@@ -713,7 +728,7 @@ function landscapeHeight(x, z) {
   let height = shapeLakes(naturalHeight(x, z), x, z);
   height = shapeRiverValley(height, river, x, z);
   height = cutRiverBed(height, river);
-  return shapeShowcase(height, x, z);
+  return shapeRunway(shapeShowcase(height, x, z), x, z);
 }
 
 /** Floor heights: closed caves go down a little, the tunnel rises evenly to its other end. */
@@ -958,7 +973,7 @@ if (typeof module !== 'undefined') {
   module.exports = {
     ISLAND_RADIUS, GROUND_SIZE, GROUND_CELL, VOLCANO, LAGOON, CAVE_HILL, CAVES, PORTAL, LAKES,
     PLATEAU,
-    RIVER, SHOWCASE, SHOWCASE_POOL, START, DESERT, JUNGLE, SNOW_RANGE, MESAS, SNOW_LINE,
+    RIVER, RUNWAY, SHOWCASE, SHOWCASE_POOL, START, DESERT, JUNGLE, SNOW_RANGE, MESAS, SNOW_LINE,
     TREE_LINE, groundHeight, exactHeight, naturalHeight, landscapeHeight, steepness, findInCave,
     floorAt, withPortals, landShare, forestShare, desertShare, jungleShare, waterLevel, riverAt,
     lakeAt, measureGround, surfaceHeight, createRandom, smoothstep, clamp, lerp, fractalNoise,

@@ -10,7 +10,8 @@
 
 // ----- Where trees, bushes and stones are -----
 
-/** Not in front of a cave, where the way must stay free, and not on the field at the start. */
+/** Not in front of a cave, where the way must stay free, not on the field at the start and not
+    on the runway. */
 function isFree(x, z) {
   for (const cave of CAVES) {
     const [entranceX, entranceZ] = cave.points[0];
@@ -24,7 +25,7 @@ function isFree(x, z) {
       }
     }
   }
-  return outsideOfBox(x, z, SHOWCASE, 12) > 14;
+  return outsideOfBox(x, z, SHOWCASE, 12) > 14 && !isInFlightWay(x, z);
 }
 
 /** The first of the kinds whose chances, added up, are larger than chance, or null.
@@ -58,7 +59,11 @@ function chooseKind(x, z, height, chance) {
   if (water === 0 && height < 3.5 && steep < 0.3) {
     return pickKind([['palm', 0.045 * smoothstep(1.2, 1.6, height)], ['boulder', 0.01]], chance);
   }
-  if (Math.hypot(x - VOLCANO.x, z - VOLCANO.z) < VOLCANO.foot * 0.85) {
+  const toVolcano = Math.hypot(x - VOLCANO.x, z - VOLCANO.z);
+  if (toVolcano < VOLCANO.craterRadius + 10 && steep > 0.3) {
+    return null;                          // nothing hangs on the walls of the crater
+  }
+  if (toVolcano < VOLCANO.foot * 0.85) {
     return pickKind([['lavaRock', 0.018], ['lavaCliff', 0.01 * smoothstep(0.2, 0.3, steep)]],
       chance);
   }
@@ -97,17 +102,6 @@ function chooseKind(x, z, height, chance) {
   ], chance);
 }
 
-/** How far a large rock is sunk into a slope: half as deep as the ground falls beside it, so that
-    its lower side does not hang in the air. */
-function sinkIntoSlope(x, z, height, size) {
-  let lowest = height;
-  for (let k = 0; k < 8; k += 1) {
-    const angle = (k / 8) * Math.PI * 2;
-    lowest = Math.min(lowest, groundHeight(x + Math.cos(angle) * size, z + Math.sin(angle) * size));
-  }
-  return 0.5 * (height - lowest);
-}
-
 /** A thing of a kind at a place. grow and stretch: random numbers for its size and shape. */
 function makeThing(kind, x, z, height, grow, stretch, turn, shade) {
   const thing = { kind, x, y: height, z, turn, lean: 0, size: [1, 1, 1], shade, tint: null };
@@ -138,18 +132,18 @@ function makeThing(kind, x, z, height, grow, stretch, turn, shade) {
   } else if (kind === 'boulder' || kind === 'lavaRock' || kind === 'sandstone') {
     const size = lerp(0.5, 1.7, grow * grow);
     thing.size = [size * lerp(0.9, 1.4, stretch), size * lerp(0.7, 1.1, grow), size];
-    thing.y -= 0.1 + sinkIntoSlope(x, z, height, 0.8 * size);
+    thing.y -= 0.1;
     thing.lean = 0.9 * (stretch - 0.5);
   } else if (kind === 'crag' || kind === 'sandstoneCrag') {
     // A large rock that sticks out of a steep slope
     const size = lerp(2, 5, grow);
     thing.size = [size * lerp(0.8, 1.3, stretch), size * lerp(0.9, 1.4, grow), size];
-    thing.y -= 0.3 * size + sinkIntoSlope(x, z, height, size);
+    thing.y -= 0.3 * size;
   } else {
     // Rock walls, also on the slopes of the volcano and in the sea
     const size = lerp(2, 5.5, grow);
     thing.size = [size * lerp(0.8, 1.3, stretch), size * lerp(1, 1.5, grow), size];
-    thing.y -= 0.25 * size + sinkIntoSlope(x, z, height, size);
+    thing.y -= 0.25 * size;
   }
   return thing;
 }
@@ -257,6 +251,88 @@ function findEntranceRocks() {
   return things;
 }
 
+
+// ----- Stones lie on the ground, trees stand in it -----
+
+/** The lowest points at the edge of a stone, one in each of 16 directions: [[x, y, z], ...]. */
+function edgeOf(shape) {
+  const { position } = shape.attributes;
+  const edge = Array.from({ length: 16 }, () => ({ reach: 0, point: null }));
+  const directionOf = (x, z) => Math.floor((Math.atan2(z, x) / (Math.PI * 2) + 1) * 16) % 16;
+  for (let i = 0; i < position.count; i += 1) {
+    const side = edge[directionOf(position.getX(i), position.getZ(i))];
+    side.reach = Math.max(side.reach, Math.hypot(position.getX(i), position.getZ(i)));
+  }
+  for (let i = 0; i < position.count; i += 1) {
+    const point = [position.getX(i), position.getY(i), position.getZ(i)];
+    const side = edge[directionOf(point[0], point[2])];
+    const isAtEdge = Math.hypot(point[0], point[2]) > 0.75 * side.reach;
+    if (isAtEdge && (side.point === null || point[1] < side.point[1])) {
+      side.point = point;
+    }
+  }
+  return edge.filter((side) => side.point !== null).map((side) => side.point);
+}
+
+/** No stone may hang in the air: it leans with the slope, and it is sunk into the ground until
+    its whole edge is below it. If it would have to sink too deep, it is made smaller. share: how
+    much of the slope it leans, see upFromSlope(). Returns false if it fits in no size. */
+function settleStone(thing, edge, share) {
+  for (let tries = 0; tries < 4; tries += 1) {
+    const [wide, tall, deep] = thing.size;
+    thing.up = upFromSlope(thing.x, thing.z, 0.8 * Math.max(wide, deep), share,
+      new THREE.Vector3());
+    const matrix = matrixOf(thing);
+    let hangs = -Infinity;
+    for (const [x, y, z] of edge) {
+      placeSpot.set(x, y, z).applyMatrix4(matrix);
+      hangs = Math.max(hangs, placeSpot.y - groundHeight(placeSpot.x, placeSpot.z));
+    }
+    if (hangs < 0.7 * tall) {
+      thing.y -= Math.max(0, hangs + 0.03);
+      return true;
+    }
+    thing.size = thing.size.map((value) => value * 0.7);
+  }
+  return false;
+}
+
+/** Boulders lie flat on a slope, large rocks stand almost upright. */
+const LEANS_WITH_SLOPE = { boulder: 1, cliff: 0.25, crag: 0.25 };
+
+/** How wide the foot of a trunk is from its middle, as a share of the width of the tree. */
+const TREE_FEET = { spruce: 0.05, snowSpruce: 0.05, leafTree: 0.1, birch: 0.05 };
+
+/** On a slope a tree stands deeper, so that no side of its foot hangs in the air. */
+function settleTree(thing, foot) {
+  const reach = foot * thing.size[0];
+  let lowest = Infinity;
+  for (let k = 0; k < 8; k += 1) {
+    const angle = (k / 8) * Math.PI * 2;
+    lowest = Math.min(lowest, groundHeight(thing.x + Math.cos(angle) * reach,
+      thing.z + Math.sin(angle) * reach));
+  }
+  // The trunk begins a little below the place of the tree
+  thing.y = Math.min(thing.y, lowest + 0.018 * thing.size[1]);
+}
+
+/** Sets all stones and trees on the ground. shapes: the shape for every crowd of stones. */
+function settleThings(places, shapes) {
+  for (const [crowd, foot] of Object.entries(TREE_FEET)) {
+    for (const thing of places[crowd]) {
+      settleTree(thing, foot);
+    }
+  }
+  for (const [crowd, share] of Object.entries(LEANS_WITH_SLOPE)) {
+    const edge = edgeOf(shapes[crowd]);
+    places[crowd] = places[crowd].filter((thing) => thing.isOverhead === true
+      || settleStone(thing, edge, share));
+  }
+}
+
+
+// ----- Things in the way -----
+
 /** How large the column is that one cannot walk through, and how high: [radius, height]. */
 function obstacleSize(crowd, thing) {
   const [wide, tall, deep] = thing.size;
@@ -312,11 +388,25 @@ const placeSpot = new THREE.Vector3();
 const placeSize = new THREE.Vector3();
 const placeColor = new THREE.Color();
 const placeAngles = new THREE.Euler(0, 0, 0, 'YXZ');
+const placeTilt = new THREE.Quaternion();
+const placeUp = new THREE.Vector3();
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 
-/** The numbers for the graphics card: place, turn and size, 16 numbers per thing. */
+/** The direction straight away from the ground at x, z, measured so many meters around it.
+    share: 1 for the whole slope, less for a direction that is nearer to straight up. */
+function upFromSlope(x, z, reach, share, target) {
+  const slopeX = (groundHeight(x + reach, z) - groundHeight(x - reach, z)) / (2 * reach);
+  const slopeZ = (groundHeight(x, z + reach) - groundHeight(x, z - reach)) / (2 * reach);
+  return target.set(-slopeX * share, 1, -slopeZ * share).normalize();
+}
+
+/** The numbers for the graphics card: place, turn and size, 16 numbers per thing. up: the
+    direction in which a stone on a slope stands, see settleStone(). */
 function matrixOf(thing) {
   placeTurn.setFromEuler(placeAngles.set(0, thing.turn, thing.lean ?? 0));
+  if (thing.up !== undefined) {
+    placeTurn.premultiply(placeTilt.setFromUnitVectors(UP_AXIS, thing.up));
+  }
   placeSpot.set(thing.x, thing.y, thing.z);
   placeSize.set(...thing.size);
   return placeMatrix.compose(placeSpot, placeTurn, placeSize);
@@ -367,7 +457,7 @@ function makeCrowd(group, things, [near, far, distant = far],
       part.top = Math.min(part.top, things[i].z);
       part.bottom = Math.max(part.bottom, things[i].z);
     }
-    sortPart(crowd, part, -1, 0, 0);            // at first all far
+    sortPart(crowd, part, -1, group.position);  // at first all far
     part.copies.computeBoundingSphere();
     group.add(part.copies);
     crowd.parts.push(part);
@@ -381,14 +471,14 @@ function copyThing(crowd, i, copies, slot) {
   copies.instanceColor.array.set(crowd.colors.subarray(i * 3, i * 3 + 3), slot * 3);
 }
 
-/** Things of a part that are nearer than nearDistance to x, z go to the near copies, starting at
-    slot nearCount. Returns the new nearCount. */
-function sortPart(crowd, part, nearDistance, x, z, nearCount = 0) {
+/** Things of a part that are nearer than nearDistance to the camera at eye go to the near copies,
+    starting at slot nearCount. Returns the new nearCount. */
+function sortPart(crowd, part, nearDistance, eye, nearCount = 0) {
   let farCount = 0;
   let count = nearCount;
   for (const i of part.list) {
     const thing = crowd.things[i];
-    if (Math.hypot(thing.x - x, thing.z - z) < nearDistance) {
+    if (Math.hypot(thing.x - eye.x, thing.y - eye.y, thing.z - eye.z) < nearDistance) {
       copyThing(crowd, i, crowd.nearCopies, count);
       count += 1;
     } else {
@@ -404,20 +494,20 @@ function sortPart(crowd, part, nearDistance, x, z, nearCount = 0) {
   return count;
 }
 
-/** Sorts the things anew for the camera at x, z. Only the parts near the camera need it. */
-function sortCrowd(crowd, x, z) {
+/** Sorts the things anew for the camera at eye. Only the parts near the camera need it. */
+function sortCrowd(crowd, eye) {
   if (crowd.nearCopies === null) {
     return;
   }
   let nearCount = 0;
   for (const part of crowd.parts) {
     // Distance from the camera to the rectangle around the things of this part
-    const dx = Math.max(part.left - x, 0, x - part.right);
-    const dz = Math.max(part.top - z, 0, z - part.bottom);
+    const dx = Math.max(part.left - eye.x, 0, eye.x - part.right);
+    const dz = Math.max(part.top - eye.z, 0, eye.z - part.bottom);
     const isClose = Math.hypot(dx, dz) < crowd.nearDistance;
     if (isClose || !part.isAllFar) {
       const distance = isClose ? crowd.nearDistance : 0;
-      nearCount = sortPart(crowd, part, distance, x, z, nearCount);
+      nearCount = sortPart(crowd, part, distance, eye, nearCount);
     }
   }
   const copies = crowd.nearCopies;
@@ -579,7 +669,8 @@ const likeRock = (ground, random, color) => color.copy(ground.rockColor)
 const DRY_GRASS = new THREE.Color('#d9c27a');
 
 /** Small things near the camera. cell: in every square of this size at most one of them grows,
-    grows(ground) is the chance for it. radius: how far from the camera they are drawn. */
+    grows(ground) is the chance for it. radius: how far from the camera they are drawn. sinks: how
+    deep they reach into the ground, in meters. */
 const COVER_KINDS = [
   {
     name: 'grass', build: buildGrassTuft, material: GRASS_MATERIAL, cell: 0.95, radius: 40,
@@ -623,12 +714,12 @@ const COVER_KINDS = [
   },
   {
     name: 'stumps', build: buildStump, material: WOOD_MATERIAL, cell: 13, radius: 60,
-    size: [0.8, 1.3], colorOf: keepShade,
+    size: [0.8, 1.3], colorOf: keepShade, liesFlat: true, sinks: 0.1,
     grows: (ground) => 0.3 * smoothstep(0.35, 0.7, ground.forest) * ground.grass,
   },
   {
     name: 'logs', build: buildLog, material: WOOD_MATERIAL, cell: 16, radius: 60,
-    size: [0.8, 1.2], colorOf: keepShade,
+    size: [0.8, 1.2], colorOf: keepShade, liesFlat: true, sinks: 0.12,
     grows: (ground) => 0.3 * (smoothstep(0.4, 0.8, ground.forest) + 0.6 * ground.jungle)
       * ground.grass * smoothstep(0.15, 0.06, ground.steep),
   },
@@ -639,18 +730,18 @@ const COVER_KINDS = [
   },
   {
     name: 'scree', build: buildScree, material: STONE_MATERIAL, cell: 5, radius: 60,
-    size: [0.7, 1.5], colorOf: likeRock,
+    size: [0.7, 1.5], colorOf: likeRock, liesFlat: true,
     grows: (ground) => 0.45 * ground.rocky * smoothstep(0.75, 0.6, ground.steep)
       + 0.3 * ground.alpine,
   },
   {
     name: 'pebbles', build: buildPebbles, material: STONE_MATERIAL, cell: 3, radius: 40,
-    size: [0.7, 1.6], colorOf: likeRock,
+    size: [0.7, 1.6], colorOf: likeRock, liesFlat: true,
     grows: (ground) => 0.2 * ground.beach + 0.3 * ground.rocky,
   },
   {
     name: 'beach finds', build: buildBeachFinds, material: FIGURE_MATERIAL, cell: 7, radius: 40,
-    size: [0.9, 1.3], colorOf: keepShade, grows: (ground) => 0.22 * ground.beach,
+    size: [0.9, 1.3], colorOf: keepShade, liesFlat: true, grows: (ground) => 0.22 * ground.beach,
   },
 ];
 
@@ -703,7 +794,11 @@ function placeRows(cover, x, z, firstRow, lastRow) {
       const grow = lerp(cover.size[0], cover.size[1], hash(column, row, seed + 3))
         * smoothstep(radius, radius * 0.75, distance);
       placeTurn.setFromAxisAngle(UP_AXIS, hash(column, row, seed + 4) * Math.PI * 2);
-      placeSpot.set(spotX, ground.height - 0.04, spotZ);
+      if (cover.liesFlat) {
+        upFromSlope(spotX, spotZ, 1.2, 1, placeUp);
+        placeTurn.premultiply(placeTilt.setFromUnitVectors(UP_AXIS, placeUp));
+      }
+      placeSpot.set(spotX, ground.height - (cover.sinks ?? 0.04), spotZ);
       placeSize.setScalar(grow);
       copies.setMatrixAt(cover.count, placeMatrix.compose(placeSpot, placeTurn, placeSize));
       copies.setColorAt(cover.count, cover.colorOf(ground, hash(column, row, seed + 5),
@@ -711,6 +806,10 @@ function placeRows(cover, x, z, firstRow, lastRow) {
       cover.count += 1;
     }
   }
+}
+
+function hideCover({ copies }) {
+  copies.visible = false;
 }
 
 /** The new places of the small things go to the graphics card. */
@@ -822,6 +921,10 @@ function buildNature() {
   const group = new THREE.Group();
   group.name = 'nature';
   const places = findPlaces();
+  const stoneShapes = { boulder: [buildBoulder(true), buildBoulder(false)],
+    cliff: [buildCliff(true), buildCliff(false)], crag: [buildCrag(true), buildCrag(false)] };
+  settleThings(places, { boulder: stoneShapes.boulder[0], cliff: stoneShapes.cliff[0],
+    crag: stoneShapes.crag[0] });
   makeObstacles(places);
   const crystalColor = (thing, color) => color.copy(colorOfCrystal(thing));
   const crowd = (name, shapes, settings) => makeCrowd(group, places[name], shapes,
@@ -850,11 +953,11 @@ function buildNature() {
       { nearDistance: 80, squares: 3, reach: 1000 }),
     crowd('bush', treeShapes(buildBush, LEAF_MATERIAL),
       { nearDistance: 60, squares: 6, reach: 450 }),
-    crowd('boulder', [buildBoulder(true), buildBoulder(false)].map(asStone),
+    crowd('boulder', stoneShapes.boulder.map(asStone),
       { nearDistance: 80, squares: 6, reach: 700 }),
-    crowd('cliff', [buildCliff(true), buildCliff(false)].map(asStone),
+    crowd('cliff', stoneShapes.cliff.map(asStone),
       { nearDistance: 150, squares: 5, reach: 1800 }),
-    crowd('crag', [buildCrag(true), buildCrag(false)].map(asStone),
+    crowd('crag', stoneShapes.crag.map(asStone),
       { nearDistance: 160, squares: 4, reach: 2200 }),
     makeCrowd(group, CRYSTALS, [null, { shape: buildCrystal(), material: GLOW_MATERIAL }],
       { name: 'crystals', squares: 4, reach: 200, colorOf: crystalColor }),
@@ -871,22 +974,21 @@ function buildNature() {
 
 /** For every picture: the wind blows. When the camera has moved a few meters, the things near it
     are sorted anew, the small plants are put around it, and the shadows are painted: a little of
-    it in every picture, so that none of them comes late. At the start everything at once. */
-function moveNature(group, seconds, place) {
+    it in every picture, so that none of them comes late. At the start everything at once.
+    isHighUp: in the airplane so high that nobody sees the small plants. */
+function moveNature(group, seconds, place, isHighUp = false) {
   const data = group.userData;
   windTime.value += seconds;
   const isFirst = data.sortedAt === null;
-  const way = isFirst ? Infinity : Math.hypot(place.x - data.sortedAt.x,
-    place.z - data.sortedAt.z);
+  const way = isFirst ? Infinity : place.distanceTo(data.sortedAt);
   // The work of the last time is finished first, but not if the camera is somewhere else by now
   if ((way > NEAR_STEP && data.work.length === 0) || way > 5 * NEAR_STEP) {
-    const { x, z } = place;
-    data.work = [
-      ...data.crowds.map((crowd) => () => sortCrowd(crowd, x, z)),
-      ...data.covers.flatMap((cover) => coverWork(cover, x, z)),
-      ...shadeWork(data.crowds, x, z),
-    ];
-    data.sortedAt = { x, z };
+    const eye = place.clone();
+    const plants = isHighUp ? data.covers.map((cover) => () => hideCover(cover))
+      : data.covers.flatMap((cover) => coverWork(cover, eye.x, eye.z));
+    data.work = [...data.crowds.map((crowd) => () => sortCrowd(crowd, eye)), ...plants,
+      ...shadeWork(data.crowds, eye.x, eye.z)];
+    data.sortedAt = eye;
   }
   const start = performance.now();
   const longest = WORK_SHARE * seconds * 1000;

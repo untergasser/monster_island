@@ -314,41 +314,33 @@ function buildLightningMan(variant, isNear) {
 /** Puschel: a ball of long soft fur with yellow eyes and two small teeth. It hops. */
 function buildPuff(color, isNear) {
   const figure = new Figure(isNear);
-  const body = figure.bone('body', [0, 0.06, 0]);
+  const body = figure.bone('body', [0, 0, 0]);
   moves(body, 'pulse', 'y', 0.05, 0, 3);
   const fur = figure.clay({ cell: 0.06, melt: 0.08, shade: 0, feel: isNear
     ? { pattern: [0, 0, 0, 0], repeats: 2.6, gloss: 0 } : 'coat',
   material: isNear ? FUR_MATERIAL : FIGURE_MATERIAL });
   const thick = isNear ? 0 : 0.045;
-  fur.ball(body, [0, 0.33, 0], 0.235 + thick, color);
-  fur.ball(body, [0, 0.52, -0.01], [0.07 + thick, 0.07 + thick, 0.07 + thick], color);
+  fur.ball(body, [0, 0.26, 0], 0.235 + thick, color);
+  fur.ball(body, [0, 0.45, -0.01], [0.07 + thick, 0.07 + thick, 0.07 + thick], color);
   fur.paint((x, y, z, normal, mixed) => {
     speckle(x, y, z, 0.12, 0.3, mixed);
-    mixed.multiplyScalar(lerp(0.8, 1.1, clamp((y - 0.1) / 0.4, 0, 1)));
+    mixed.multiplyScalar(lerp(0.8, 1.1, clamp((y - 0.03) / 0.4, 0, 1)));
   });
   if (isNear) {
     const isFace = (x, y, z) => smoothstep(0.1, 0.2, z) * smoothstep(0.24, 0.14, Math.abs(x))
-      * smoothstep(0.17, 0.24, y) * smoothstep(0.5, 0.42, y);
+      * smoothstep(0.1, 0.17, y) * smoothstep(0.43, 0.35, y);
     fur.layers({ count: 14, comb: [0, -0.5, 0.1], length: (x, y, z) =>
-      lerp(0.1, 0.02, isFace(x, y, z)) + 0.07 * smoothstep(0.45, 0.6, y) });
+      lerp(0.1, 0.02, isFace(x, y, z)) + 0.07 * smoothstep(0.38, 0.53, y) });
   }
-  addEyes(figure, body, { middle: [0, 0.385, 0.2], apart: 0.095, size: 0.082, turn: 0.32,
+  addEyes(figure, body, { middle: [0, 0.315, 0.2], apart: 0.095, size: 0.082, turn: 0.32,
     white: '#ffdf3a', iris: '#ff9d1c', lid: color, open: 0.95, pupil: [0.85, 0.55] });
   const face = figure.shapes(body, 'wet');
-  const front = (x, y) => 0.012 + Math.sqrt(Math.max(0, 0.25 ** 2 - x * x - (y - 0.33) ** 2));
-  addMouth(face, front, { middle: [0, 0.285], width: 0.12, smile: 0.4, open: 0.38, teeth: 0 });
+  const front = (x, y) => 0.012 + Math.sqrt(Math.max(0, 0.25 ** 2 - x * x - (y - 0.26) ** 2));
+  addMouth(face, front, { middle: [0, 0.215], width: 0.12, smile: 0.4, open: 0.38, teeth: 0 });
   const teeth = figure.shapes(body, 'horn');
   for (const side of [-1, 1]) {
-    teeth.spike(0.013, [side * 0.03, 0.282, front(0.03, 0.28) + 0.012],
-      [side * 0.028, 0.245, front(0.03, 0.25) + 0.016], '#fffaf0', 8);
-  }
-  const feet = figure.clay({ cell: 0.03, melt: 0.03, feel: 'skin' });
-  for (const side of [-1, 1]) {
-    feet.ball(body, [side * 0.11, 0.045, 0.1], [0.065, 0.045, 0.1], '#f58ac0');
-    for (const toe of [-1, 0, 1]) {
-      feet.ball(body, [side * 0.11 + toe * 0.036, 0.042, 0.185], [0.026, 0.028, 0.03], '#f58ac0',
-        { melt: 0.012 });
-    }
+    teeth.spike(0.013, [side * 0.03, 0.212, front(0.03, 0.21) + 0.012],
+      [side * 0.028, 0.175, front(0.03, 0.18) + 0.016], '#fffaf0', 8);
   }
   return figure.finish(0.32);
 }

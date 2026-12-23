@@ -14,7 +14,8 @@ const BOLT_RANGE = 30;            // meters: so far a Blitzmensch shoots
 const AIM_LIGHTNING = 0.8;        // seconds of aiming: who runs on is not hit
 const CHARGE_PAUSE = 20;          // seconds between two shots, and between two strikes into him
 const BOLT_HIT = 1.4;             // meters: the bolt hits who is so near to where it strikes
-const STORM_MEN_NEAR = [120, 320];  // meters from the player where they come and run around
+const STORM_MEN_NEAR = [40, 110];   // meters from the player where they come ...
+const STORM_AREA = 100;             // ... and so far from there they run around
 
 /** How bolts look: width of the bright middle and of the glow, their colors, how long they
     last in seconds and how rough they are. */
@@ -192,19 +193,21 @@ function onStormGround(x, z) {
   return onLand(x, z, 0.5);
 }
 
-/** A place on land at a distance from the player between near and far, or null. */
-function placeNearPlayer(near, far) {
+/** A place on land at a distance from x, z between near and far, or null. */
+function placeOnLand(centerX, centerZ, near, far) {
   for (let tries = 0; tries < 30; tries += 1) {
     const angle = boltRandom() * Math.PI * 2;
     const distance = lerp(near, far, boltRandom());
-    const x = player.x + Math.cos(angle) * distance;
-    const z = player.z + Math.sin(angle) * distance;
+    const x = centerX + Math.cos(angle) * distance;
+    const z = centerZ + Math.sin(angle) * distance;
     if (onStormGround(x, z)) {
       return { x, z };
     }
   }
   return null;
 }
+
+const placeNearPlayer = (near, far) => placeOnLand(player.x, player.z, near, far);
 
 /** With the rain he comes, somewhere near the player. */
 function appearInRain(creature) {
@@ -213,19 +216,19 @@ function appearInRain(creature) {
     return;
   }
   Object.assign(creature, { x: place.x, z: place.z, y: groundHeight(place.x, place.z),
-    isHidden: false, speed: 0 });
+    homeX: place.x, homeZ: place.z, isHidden: false, speed: 0 });
   Object.assign(creature.storm, { state: 'running', timer: 0, isCharged: false,
     nextStrike: Infinity });
 }
 
-/** He runs across the land, near the player, to one place after the other. */
+/** He runs across the land around the place where he came, to one place after the other. */
 function runAcross(creature, seconds) {
   const storm = creature.storm;
   storm.timer -= seconds;
   const toX = storm.goalX - creature.x;
   const toZ = storm.goalZ - creature.z;
   if (storm.timer <= 0 || Math.hypot(toX, toZ) < 3) {
-    const place = placeNearPlayer(20, STORM_MEN_NEAR[1]);
+    const place = placeOnLand(creature.homeX, creature.homeZ, 20, STORM_AREA);
     if (place !== null) {
       storm.goalX = place.x;
       storm.goalZ = place.z;
@@ -310,6 +313,10 @@ function moveStormMan(creature, seconds, time) {
 }
 
 WAYS.storm = moveStormMan;
+RETURNS.storm = (creature) => {
+  creature.isHidden = true;
+  creature.storm.state = 'away';               // he comes again when it rains
+};
 
 /** The Blitzmensch of the field crackles and shows his bolt every 20 seconds, harmless, at
     the end of his way. */

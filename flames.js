@@ -276,6 +276,7 @@ function moveFlame(creature, seconds, time) {
 }
 
 WAYS.flame = moveFlame;
+RETURNS.flame = hideInVolcano;
 
 /** The Flammenwesen of the field shows how it throws: when it has stood still for half a second
     at the end of its way, a harmless fireball flies a few meters ahead. */
