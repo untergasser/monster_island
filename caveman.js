@@ -19,9 +19,9 @@ const cavemanRandom = createRandom(4747);
 /** Thrown spears: flying, or sticking in the ground for a while. */
 function buildSpears() {
   const shapes = new Shapes();
-  shapes.limb(0.03, [0, 0, -1], [0, 0, 0.85], '#8a5a32');
-  shapes.spike(0.07, [0, 0, 0.83], [0, 0, 1.12], '#8d8a86', 5);
-  const copies = new THREE.InstancedMesh(shapes.finish(), FIGURE_MATERIAL, 16);
+  addSpear(shapes, 0, 0, -1, 1);                        // see monsters.js, it stands upright
+  const spear = shapes.finish().rotateX(Math.PI / 2);   // now its tip points to +z
+  const copies = new THREE.InstancedMesh(spear, FIGURE_MATERIAL, 16);
   copies.frustumCulled = false;
   copies.count = 0;
   copies.name = 'spears';
@@ -65,10 +65,13 @@ function findCavemanHome(creature, number) {
   Object.assign(creature, { x: home.x, z: home.z, y: groundHeight(home.x, home.z) });
 }
 
+/** Is he in the tunnel of his cave, not only on the flat place in front of it? */
+const isInTunnel = (man) => man.isInside && man.along > 0;
+
 /** Is she where he can throw at her: both outside, or both in the same cave? */
 function isInHisPlace(creature) {
   const man = creature.caveman;
-  if (man.isInside) {
+  if (isInTunnel(man)) {
     return player.cave !== null && player.cave.cave === man.home.cave;
   }
   return player.cave === null;
@@ -124,6 +127,29 @@ function chooseCavemanGoal(creature) {
   }
 }
 
+/** Along the tunnel of his cave: to the place he wants, where he waits, or back out to the flat
+    place in front of the entrance. */
+function followCave(creature, seconds) {
+  const man = creature.caveman;
+  const goal = man.wantsInside ? man.goalAlong : -DOOR_WAY;
+  const left = goal - man.along;
+  const wanted = Math.abs(left) < 0.2 ? 0 : creature.kind.speed;
+  creature.speed = lerp(creature.speed, wanted, Math.min(1, seconds * 4));
+  const step = Math.min(Math.abs(left), creature.speed * seconds) * Math.sign(left);
+  man.along += step;
+  const spot = caveSpot(man.home.cave, man.along);
+  Object.assign(creature, { x: spot.x, z: spot.z, y: spot.floor, cave: man.home.cave });
+  creature.stride += Math.abs(step);
+  if (wanted > 0) {
+    turnToward(creature, Math.atan2(spot.alongX * Math.sign(left), spot.alongZ * Math.sign(left)),
+      seconds * 5);
+  }
+  if (!man.wantsInside && man.along < 0.2 - DOOR_WAY) {
+    man.isInside = false;
+    creature.cave = null;
+  }
+}
+
 /** Walking around his home: outside on land, or along the tunnel of his cave. */
 function cavemanWalks(creature, seconds) {
   const man = creature.caveman;
@@ -132,22 +158,7 @@ function cavemanWalks(creature, seconds) {
     chooseCavemanGoal(creature);
   }
   if (man.isInside) {
-    // In the tunnel: to the place he wants, or back out to the entrance
-    const goal = man.wantsInside ? man.goalAlong : -1;
-    const step = Math.sign(goal - man.along) * creature.kind.speed * seconds;
-    man.along = clamp(man.along + step, -1, man.home.cave.lengths.at(-1) - 4);
-    const spot = caveSpot(man.home.cave, Math.max(0, man.along));
-    const sign = step < 0 ? -1 : 1;
-    Object.assign(creature, { x: spot.x, z: spot.z, y: spot.floor, cave: man.home.cave,
-      speed: Math.abs(step) / Math.max(seconds, 0.001) });
-    turnToward(creature, Math.atan2(spot.alongX * sign, spot.alongZ * sign), seconds * 5);
-    creature.stride += Math.abs(step);
-    if (man.along < 0) {
-      man.isInside = false;
-      creature.cave = null;
-      Object.assign(creature, { x: man.home.x, z: man.home.z,
-        y: groundHeight(man.home.x, man.home.z) });
-    }
+    followCave(creature, seconds);
     return;
   }
   // Outside: into the cave from the flat place in front of it, else to the goal
@@ -156,9 +167,9 @@ function cavemanWalks(creature, seconds) {
   if (man.wantsInside) {
     toX = man.home.x - creature.x;
     toZ = man.home.z - creature.z;
-    if (Math.hypot(toX, toZ) < 2) {
+    if (Math.hypot(toX, toZ) < 1) {
       man.isInside = true;
-      man.along = 0;
+      man.along = -DOOR_WAY;
       return;
     }
   } else if (Math.hypot(toX, toZ) < 2) {
@@ -174,7 +185,8 @@ function cavemanWalks(creature, seconds) {
 /** At whom he throws: outside first at a guinea pig that follows her (guinea.js), else at her,
     also in his cave. null if neither is near. */
 function spearTarget(creature) {
-  const pet = creature.caveman.isInside ? null : nearestPet(SPEAR_RANGE, creature.x, creature.z);
+  const pet = isInTunnel(creature.caveman) ? null
+    : nearestPet(SPEAR_RANGE, creature.x, creature.z);
   if (pet !== null) {
     return pet;
   }

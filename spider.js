@@ -193,10 +193,6 @@ function spiderGoesHome(creature, seconds) {
     going home. */
 function moveSpider(creature, seconds, time) {
   const spider = creature.spider;
-  const shadow = creature.figure.getObjectByName('shadow');
-  if (shadow !== undefined) {
-    shadow.visible = !creature.isInvisible;
-  }
   if (spider.state === 'attacking') {
     spiderAttacks(creature, seconds, time);
     return;

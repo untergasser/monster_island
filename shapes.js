@@ -1,61 +1,10 @@
 /*
- * Tools to build figures from simple shapes, in the colors of the drawings: balls, capsules, cones,
- * drops, flat outlines and bent tubes. All shapes of one moving part become a single geometry, so
- * that the graphics card draws each part at once. Surfaces get crayon strokes, like the drawings.
+ * Tools to build things from simple shapes: balls, capsules, cones, drops, flat outlines and bent
+ * tubes, for everything with hard edges: eyes, teeth, claws, swords, fences. All shapes of one
+ * thing become a single geometry, so that the graphics card draws it at once. How a surface
+ * feels (wood, metal, horn) comes from skin.js, soft bodies are made in clay.js.
  */
 'use strict';
-
-/** A picture of crayon strokes: light lines on white. Multiplied with the colors of the shapes. */
-function paintCrayon() {
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const pen = canvas.getContext('2d');
-  pen.fillStyle = '#ffffff';
-  pen.fillRect(0, 0, size, size);
-  const random = createRandom(5);
-  for (let stroke = 0; stroke < 260; stroke += 1) {
-    const x = random() * size;
-    const y = random() * size;
-    const length = 6 + random() * 18;
-    const light = Math.round(205 + random() * 45);
-    pen.strokeStyle = `rgb(${light}, ${light}, ${light})`;
-    pen.lineWidth = 0.8 + random() * 1.6;
-    pen.beginPath();
-    pen.moveTo(x, y);
-    pen.lineTo(x + length * 0.8, y - length * 0.6);           // diagonal, as a child colors
-    pen.stroke();
-  }
-  pen.fillStyle = '#ffffff';
-  pen.fillRect(0, 0, 4, 4);             // a corner without strokes, see withoutStrokes()
-  const picture = new THREE.CanvasTexture(canvas);
-  picture.wrapS = THREE.RepeatWrapping;
-  picture.wrapT = THREE.RepeatWrapping;
-  picture.colorSpace = THREE.SRGBColorSpace;
-  return picture;
-}
-
-/** Three steps of light for a cartoon look. */
-function toonSteps() {
-  const steps = new Uint8Array([110, 110, 110, 255, 185, 185, 185, 255, 255, 255, 255, 255]);
-  const picture = new THREE.DataTexture(steps, 3, 1);
-  picture.minFilter = THREE.NearestFilter;
-  picture.magFilter = THREE.NearestFilter;
-  picture.needsUpdate = true;
-  return picture;
-}
-
-const CRAYON = paintCrayon();
-const CLEAN_SPOT = [2 / 128, 1 - 2 / 128];      // the corner of the picture without strokes
-const FIGURE_MATERIAL = new THREE.MeshToonMaterial({
-  vertexColors: true, map: CRAYON, gradientMap: toonSteps(),
-});
-const GLOW_MATERIAL = new THREE.MeshBasicMaterial({ vertexColors: true, map: CRAYON });
-const DOUBLE_MATERIAL = new THREE.MeshToonMaterial({
-  vertexColors: true, map: CRAYON, gradientMap: FIGURE_MATERIAL.gradientMap, side: THREE.DoubleSide,
-});
-
 
 // ----- Collecting shapes -----
 
@@ -63,57 +12,70 @@ const shapeMatrix = new THREE.Matrix4();
 const shapeRotation = new THREE.Quaternion();
 const shapeEuler = new THREE.Euler();
 
-/** Shapes for one moving part. Every shape gets its color, place, turn and size. */
+/** Shapes for one thing. Every shape gets its color, place, turn and size. feel: how the surface
+    feels, see FEELS in skin.js; it can be changed between two shapes. fineness: 1, or less for
+    things far away, whose round shapes need fewer corners. */
 class Shapes {
-  constructor() {
+  constructor(feel = 'smooth', fineness = 1) {
     this.list = [];
+    this.feel = feel;
+    this.fineness = fineness;
+  }
+
+  /** A number of corners for a round shape, fewer for things far away. */
+  corners(count, least = 5) {
+    return Math.max(least, Math.round(count * this.fineness));
   }
 
   /** place: [x, y, z]. turn: angles in radians around x, y and z. size: stretch in x, y, z. */
   add(geometry, color, place = [0, 0, 0], turn = [0, 0, 0], size = [1, 1, 1]) {
-    const shape = geometry.index === null ? geometry : geometry.toNonIndexed();
     shapeEuler.set(turn[0], turn[1], turn[2]);
     shapeRotation.setFromEuler(shapeEuler);
     shapeMatrix.compose(new THREE.Vector3(...place), shapeRotation, new THREE.Vector3(...size));
-    shape.applyMatrix4(shapeMatrix);
+    geometry.applyMatrix4(shapeMatrix);
     const tint = new THREE.Color(color);
-    const colors = new Float32Array(shape.attributes.position.count * 3);
+    const colors = new Float32Array(geometry.attributes.position.count * 3);
     for (let i = 0; i < colors.length; i += 3) {
       tint.toArray(colors, i);
     }
-    shape.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    this.list.push(shape);
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    this.list.push(setFeel(geometry, this.feel));
     return this;
   }
 
-  /** The shape added last gets no crayon strokes: for eyes, which should look clean. */
-  withoutStrokes() {
-    const uv = this.list.at(-1).attributes.uv;
-    for (let i = 0; i < uv.count; i += 1) {
-      uv.setXY(i, CLEAN_SPOT[0], CLEAN_SPOT[1]);
+  /** Changes the colors of the shape added last with a function (x, y, z, color). */
+  tint(painter) {
+    const { position, color } = this.list.at(-1).attributes;
+    const mixed = new THREE.Color();
+    for (let i = 0; i < position.count; i += 1) {
+      mixed.fromBufferAttribute(color, i);
+      painter(position.getX(i), position.getY(i), position.getZ(i), mixed);
+      mixed.toArray(color.array, i * 3);
     }
     return this;
   }
 
   /** Small balls get few corners, large ones many, so that they look round. */
   ball(radius, color, place, size, turn) {
-    let around = 14;
-    let rings = 10;
-    if (radius < 0.06) {
-      around = 8;
-      rings = 6;
+    let around = 18;
+    let rings = 12;
+    if (radius < 0.03) {
+      around = 10;
+      rings = 7;
     } else if (radius >= 0.3) {
-      around = 20;
-      rings = 14;
+      around = 28;
+      rings = 18;
     }
-    return this.add(new THREE.SphereGeometry(radius, around, rings), color, place, turn, size);
+    return this.add(new THREE.SphereGeometry(radius, this.corners(around, 6),
+      this.corners(rings, 4)), color, place, turn, size);
   }
 
   /** A capsule from a point to another one. */
   limb(radius, from, to, color) {
     const way = new THREE.Vector3(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
     const length = way.length();
-    const shape = new THREE.CapsuleGeometry(radius, Math.max(0.001, length), 3, 8);
+    const shape = new THREE.CapsuleGeometry(radius, Math.max(0.001, length), this.corners(4, 2),
+      this.corners(12));
     const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0),
       way.clone().normalize());
     const angles = new THREE.Euler().setFromQuaternion(turn);
@@ -127,21 +89,32 @@ class Shapes {
 
   /** A box with round edges. round: the radius of the edges. */
   softBox(width, height, depth, round, color, place, turn) {
-    const geometry = new THREE.BoxGeometry(width, height, depth, 4, 4, 4);
+    const pieces = this.fineness < 1 ? 4 : 8;
+    const geometry = new THREE.BoxGeometry(width, height, depth, pieces, pieces, pieces);
     const points = geometry.attributes.position;
     const normals = geometry.attributes.normal;
-    const half = [width / 2 - round, height / 2 - round, depth / 2 - round];
-    const point = new THREE.Vector3();
-    const core = new THREE.Vector3();
+    const halves = [width / 2, height / 2, depth / 2];
+    const point = [0, 0, 0];
+    const outward = new THREE.Vector3();
     for (let i = 0; i < points.count; i += 1) {
-      point.fromBufferAttribute(points, i);
+      point[0] = points.getX(i);
+      point[1] = points.getY(i);
+      point[2] = points.getZ(i);
+      const core = halves.map((half, axis) => {
+        // Most lines of the net are near the edges, where the box is bent
+        const along = Math.round(((point[axis] / half + 1) / 2) * pieces);
+        const fromEdge = Math.min(along, pieces - along) / (pieces / 2);
+        point[axis] = Math.sign(point[axis]) * (half - round * Math.min(1, fromEdge * 1.34));
+        if (fromEdge === 1) {
+          point[axis] = 0;
+        }
+        return clamp(point[axis], round - half, half - round);
+      });
       // Every point moves to its nearest point on a smaller box, then outward by round
-      core.set(clamp(point.x, -half[0], half[0]), clamp(point.y, -half[1], half[1]),
-        clamp(point.z, -half[2], half[2]));
-      const outward = point.sub(core).normalize();
+      outward.set(point[0] - core[0], point[1] - core[1], point[2] - core[2]).normalize();
       normals.setXYZ(i, outward.x, outward.y, outward.z);
-      points.setXYZ(i, core.x + outward.x * round, core.y + outward.y * round,
-        core.z + outward.z * round);
+      points.setXYZ(i, core[0] + outward.x * round, core[1] + outward.y * round,
+        core[2] + outward.z * round);
     }
     return this.add(geometry, color, place, turn);
   }
@@ -174,7 +147,8 @@ class Shapes {
       const width = Math.sin(Math.PI * t) * Math.pow(1 - t, 0.15) * (1 - 0.65 * t);
       outline.push(new THREE.Vector2(Math.max(0.001, radius * width * 1.2), height * t));
     }
-    return this.add(new THREE.LatheGeometry(outline, 14), color, place, turn, size);
+    return this.add(new THREE.LatheGeometry(outline, this.corners(18, 7)), color, place, turn,
+      size);
   }
 
   /** A flat shape from an outline of [x, y] points, a little thick. Good for wings and leaves.
@@ -189,51 +163,161 @@ class Shapes {
     return this.add(geometry, color, place, turn, size);
   }
 
-  /** A bent tube through some points, thinner toward its end. */
+  /** A bent tube through some points, thinner toward its end. radius: one number, or a list with
+      a radius for every point. */
   tube(points, radius, color, endRadius = radius * 0.3) {
+    const radii = Array.isArray(radius) ? radius : [radius, endRadius];
     const curve = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
-    const geometry = new THREE.TubeGeometry(curve, 16, radius, 7, false);
+    const pieces = this.corners(20, 8);
+    const around = this.corners(10);
+    const geometry = new THREE.TubeGeometry(curve, pieces, 1, around, false);
     const places = geometry.attributes.position;
     const center = new THREE.Vector3();
-    // Narrow the tube toward the end: every ring gets closer to its middle point
-    const rings = 17;
-    const around = 8;
-    for (let ring = 0; ring < rings; ring += 1) {
-      curve.getPoint(ring / (rings - 1), center);
-      const share = lerp(1, endRadius / radius, ring / (rings - 1));
-      for (let k = 0; k < around; k += 1) {
-        const i = ring * around + k;
+    // Every ring gets as wide as the tube is there
+    for (let ring = 0; ring <= pieces; ring += 1) {
+      curve.getPointAt(ring / pieces, center);
+      const along = curve.getUtoTmapping(ring / pieces) * (radii.length - 1);
+      const k = Math.min(Math.floor(along), radii.length - 2);
+      const share = radii.length === 2 ? lerp(radii[0], radii[1], ring / pieces)
+        : lerp(radii[k], radii[k + 1], along - k);
+      for (let k = 0; k <= around; k += 1) {
+        const i = ring * (around + 1) + k;
         places.setXYZ(i, center.x + (places.getX(i) - center.x) * share,
           center.y + (places.getY(i) - center.y) * share,
           center.z + (places.getZ(i) - center.z) * share);
       }
     }
-    geometry.computeVertexNormals();
     return this.add(geometry, color);
+  }
+
+  /** A thin bent sheet for wings, leaves and petals. at(u, v) returns the place of a point, u from
+      0 to 1 along the sheet, v from -1 to 1 across it. thick(u, v): half its thickness there.
+      paint(u, v, color, isFront) mixes its color. Its front is where one looks when u goes up
+      and v goes to the right. */
+  sheet(columns, rows, color, { at, thick, paint }) {
+    const across = this.corners(rows, 3);
+    const along = this.corners(columns, 4);
+    const net = layRows(at, across, along);
+    for (const front of [1, -1]) {
+      const geometry = new THREE.PlaneGeometry(1, 1, across, along);
+      const places = geometry.attributes.position;
+      const colors = [];
+      const mixed = new THREE.Color();
+      for (let i = 0; i < places.count; i += 1) {
+        const column = i % (across + 1);
+        const row = Math.floor(i / (across + 1));
+        const v = (column / across) * 2 - 1;
+        const u = row / along;
+        const { x, y, z } = net[row][column];
+        const out = directionOut(net, row, column).multiplyScalar(front * thick(u, v));
+        places.setXYZ(i, x + out.x, y + out.y, z + out.z);
+        mixed.set(color);
+        if (paint !== undefined) {
+          paint(u, v, mixed, front < 0);
+        }
+        colors.push(mixed.r, mixed.g, mixed.b);
+      }
+      if (front < 0) {
+        turnInsideOut(geometry);
+      }
+      geometry.computeVertexNormals();
+      this.add(geometry, color);
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    }
+    return this;
+  }
+
+  /** A round thing like a vase or a hat: outline is a list of [distance from the axis, height]. */
+  lathe(outline, color, place, turn, size, around = 28) {
+    const points = outline.map(([x, y]) => new THREE.Vector2(Math.max(x, 0.0001), y));
+    return this.add(new THREE.LatheGeometry(points, this.corners(around, 8)), color, place, turn,
+      size);
   }
 
   /** All shapes as one geometry. */
   finish() {
-    let count = 0;
-    for (const shape of this.list) {
-      count += shape.attributes.position.count;
-    }
-    const merged = new THREE.BufferGeometry();
-    for (const [name, width] of [['position', 3], ['normal', 3], ['uv', 2], ['color', 3]]) {
-      const values = new Float32Array(count * width);
-      let offset = 0;
-      for (const shape of this.list) {
-        const attribute = shape.attributes[name];
-        if (attribute !== undefined) {
-          values.set(attribute.array.subarray(0, attribute.count * width), offset);
-        }
-        offset += shape.attributes.position.count * width;
-      }
-      merged.setAttribute(name, new THREE.BufferAttribute(values, width));
-    }
-    merged.computeBoundingSphere();
-    return merged;
+    return joinShapes(this.list);
   }
+}
+
+/** The places of all points of a sheet, row by row, see Shapes.sheet(). */
+function layRows(at, across, along) {
+  const rows = [];
+  for (let row = 0; row <= along; row += 1) {
+    const line = [];
+    for (let column = 0; column <= across; column += 1) {
+      line.push(new THREE.Vector3(...at(row / along, (column / across) * 2 - 1)));
+    }
+    rows.push(line);
+  }
+  return rows;
+}
+
+/** The direction out of a sheet at one of its points: at right angles to both ways along it,
+    which are seen from the points beside it. */
+function directionOut(net, row, column) {
+  const lastRow = net.length - 1;
+  const lastColumn = net[0].length - 1;
+  const along = net[Math.min(row + 1, lastRow)][column].clone()
+    .sub(net[Math.max(row - 1, 0)][column]);
+  // At its pointed ends a sheet has no width: there the next row tells the way across
+  const inside = net[clamp(row, 1, lastRow - 1)];
+  const across = inside[Math.min(column + 1, lastColumn)].clone()
+    .sub(inside[Math.max(column - 1, 0)]);
+  return across.cross(along).normalize().negate();
+}
+
+/** Turns all triangles of a geometry around, so that its other side is seen. */
+function turnInsideOut(geometry) {
+  const corners = geometry.index.array;
+  for (let k = 0; k < corners.length; k += 3) {
+    [corners[k], corners[k + 1]] = [corners[k + 1], corners[k]];
+  }
+}
+
+/** The attributes of the points of all figures: how many numbers, and of which type. */
+const POINT_VALUES = {
+  position: [3, Float32Array], normal: [3, Float32Array], color: [3, Float32Array],
+  pattern: [4, Uint8Array], feel: [2, Float32Array], skinIndex: [4, Uint16Array],
+  skinWeight: [4, Float32Array], root: [4, Float32Array],
+};
+
+/** Joins some geometries into one. It has the attributes of the first one. */
+function joinShapes(list) {
+  let count = 0;
+  let cornerCount = 0;
+  for (const shape of list) {
+    count += shape.attributes.position.count;
+    cornerCount += shape.index === null ? shape.attributes.position.count : shape.index.count;
+  }
+  const joined = new THREE.BufferGeometry();
+  const names = Object.keys(POINT_VALUES).filter((name) => list[0].attributes[name] !== undefined);
+  for (const name of names) {
+    const [width, Numbers] = POINT_VALUES[name];
+    const values = new Numbers(count * width);
+    let offset = 0;
+    for (const shape of list) {
+      values.set(shape.attributes[name].array.subarray(0, shape.attributes.position.count * width),
+        offset);
+      offset += shape.attributes.position.count * width;
+    }
+    joined.setAttribute(name, new THREE.BufferAttribute(values, width, name === 'pattern'));
+  }
+  const corners = count > 65535 ? new Uint32Array(cornerCount) : new Uint16Array(cornerCount);
+  let slot = 0;
+  let first = 0;
+  for (const shape of list) {
+    const points = shape.attributes.position.count;
+    const length = shape.index === null ? points : shape.index.count;
+    for (let k = 0; k < length; k += 1) {
+      corners[slot] = first + (shape.index === null ? k : shape.index.getX(k));
+      slot += 1;
+    }
+    first += points;
+  }
+  joined.setIndex(new THREE.BufferAttribute(corners, 1));
+  joined.computeBoundingSphere();
+  return joined;
 }
 
 /** A surface from single points and triangles, for plants and stones. Every point has its own
@@ -317,187 +401,4 @@ function leafOutline(halfWidth, height) {
     outline.push([-halfWidth * (1 - t * t) * (1 - 0.2 * t), (height / 2) * t]);
   }
   return outline;
-}
-
-/** A zigzag line as a flat band, for mouths and lightning. */
-function zigzagOutline(width, height, teeth, thickness) {
-  const top = [];
-  for (let k = 0; k <= teeth * 2; k += 1) {
-    top.push([-width / 2 + (k * width) / (teeth * 2), k % 2 === 0 ? 0 : -height]);
-  }
-  const bottom = top.map(([x, y]) => [x, y - thickness]).reverse();
-  return [...top, ...bottom];
-}
-
-/** A star with points corners. */
-function starOutline(outer, inner, points = 5) {
-  const outline = [];
-  for (let k = 0; k < points * 2; k += 1) {
-    const angle = Math.PI / 2 + (k * Math.PI) / points;
-    const radius = k % 2 === 0 ? outer : inner;
-    outline.push([Math.cos(angle) * radius, Math.sin(angle) * radius]);
-  }
-  return outline;
-}
-
-/** A round wing or petal from its root at 0, 0 to its tip at length, 0. */
-function roundWing(length, width) {
-  const outline = [];
-  for (let k = 0; k <= 14; k += 1) {
-    const angle = (k / 14) * Math.PI * 2;
-    outline.push([(length / 2) * (1 - Math.cos(angle)), (width / 2) * Math.sin(angle)]);
-  }
-  return outline;
-}
-
-/** The same outline seen in a mirror, for the wing on the other side. */
-const mirrored = (outline) => outline.map(([x, y]) => [-x, y]);
-
-
-/** A moving part with its shapes, turning around its pivot. glow: it shines by itself. */
-function makePart(name, shapes, pivot = [0, 0, 0], material = FIGURE_MATERIAL) {
-  const mesh = new THREE.Mesh(shapes.finish(), material);
-  mesh.name = name;
-  mesh.position.set(...pivot);
-  return mesh;
-}
-
-/** Shapes built around a pivot: their places are relative to it. */
-function partAt(name, pivot, build, material) {
-  const shapes = new Shapes();
-  build(shapes);
-  return makePart(name, shapes, pivot, material);
-}
-
-/** A dark round shadow on the ground below a figure. */
-const SHADOW_MATERIAL = new THREE.MeshBasicMaterial({
-  color: '#203018', transparent: true, opacity: 0.28, depthWrite: false,
-});
-
-function makeShadow(radius) {
-  const shadow = new THREE.Mesh(new THREE.CircleGeometry(radius, 16), SHADOW_MATERIAL);
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.name = 'shadow';
-  return shadow;
-}
-
-
-// ----- All parts of a figure drawn at once -----
-
-const MERGED_MATERIALS = [FIGURE_MATERIAL, GLOW_MATERIAL, DOUBLE_MATERIAL];
-const NO_TURN = new THREE.Matrix4();
-
-/** Puts the parts of a figure together into one skinned mesh for each material: every part
-    becomes a bone, which moves its points as the part moved before. So the parts still move,
-    but the graphics card draws the whole figure at once. Other meshes, like the shadow, stay as
-    they are. The bones keep the names and the motions of the parts. */
-function mergeFigure(figure) {
-  figure.updateMatrixWorld(true);
-  const root = new THREE.Bone();
-  root.name = 'root';
-  const bones = [root];
-  const boneOf = new Map([[figure, root]]);
-  const pieces = new Map(MERGED_MATERIALS.map((material) => [material, []]));
-  const merged = [];
-  figure.traverse((part) => {
-    if (part === figure || !part.isMesh || !pieces.has(part.material)) {
-      return;
-    }
-    const bone = new THREE.Bone();
-    bone.name = part.name;
-    bone.position.copy(part.position);
-    bone.quaternion.copy(part.quaternion);
-    bone.scale.copy(part.scale);
-    bone.userData = part.userData;
-    (boneOf.get(part.parent) ?? root).add(bone);
-    boneOf.set(part, bone);
-    bones.push(bone);
-    pieces.get(part.material).push({ part, bone: bones.length - 1 });
-    merged.push(part);
-  });
-  for (const part of merged) {
-    part.removeFromParent();
-  }
-  figure.add(root);
-  figure.updateMatrixWorld(true);
-  const skeleton = new THREE.Skeleton(bones);
-  for (const [material, list] of pieces) {
-    if (list.length > 0) {
-      const mesh = new THREE.SkinnedMesh(skinnedShape(list), material);
-      mesh.bind(skeleton, NO_TURN);
-      mesh.boundingSphere = mesh.geometry.boundingSphere.clone();
-      mesh.boundingSphere.radius *= 1.3;          // the parts move a little
-      figure.add(mesh);
-    }
-  }
-  return figure;
-}
-
-/** The shapes of several parts as one geometry, each point bound to the bone of its part. */
-function skinnedShape(list) {
-  const shapes = list.map(({ part }) => {
-    const shape = part.geometry.index === null ? part.geometry.clone()
-      : part.geometry.toNonIndexed();
-    return shape.applyMatrix4(part.matrixWorld);
-  });
-  let count = 0;
-  for (const shape of shapes) {
-    count += shape.attributes.position.count;
-  }
-  const merged = new THREE.BufferGeometry();
-  for (const [name, width] of [['position', 3], ['normal', 3], ['uv', 2], ['color', 3]]) {
-    const values = new Float32Array(count * width);
-    let offset = 0;
-    for (const shape of shapes) {
-      const attribute = shape.attributes[name];
-      if (attribute !== undefined) {
-        values.set(attribute.array.subarray(0, attribute.count * width), offset);
-      }
-      offset += shape.attributes.position.count * width;
-    }
-    merged.setAttribute(name, new THREE.BufferAttribute(values, width));
-  }
-  const boneNumbers = new Uint16Array(count * 4);
-  const weights = new Float32Array(count * 4);
-  let point = 0;
-  shapes.forEach((shape, k) => {
-    for (let i = 0; i < shape.attributes.position.count; i += 1) {
-      boneNumbers[point * 4] = list[k].bone;
-      weights[point * 4] = 1;
-      point += 1;
-    }
-  });
-  merged.setAttribute('skinIndex', new THREE.BufferAttribute(boneNumbers, 4));
-  merged.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4));
-  merged.computeBoundingSphere();
-  return merged;
-}
-
-/** A copy of a merged figure with bones of its own, so that it can move on its own. The shapes
-    and materials are shared. */
-function cloneFigure(template) {
-  const copy = template.clone();
-  const templateBones = [];
-  template.traverse((part) => {
-    if (part.isBone) {
-      templateBones.push(part);
-    }
-  });
-  const copyBones = [];
-  copy.traverse((part) => {
-    if (part.isBone) {
-      copyBones.push(part);
-    }
-  });
-  let skeleton = null;
-  copy.traverse((part) => {
-    if (part.isSkinnedMesh) {
-      if (skeleton === null) {
-        const bones = part.skeleton.bones.map((bone) => copyBones[templateBones.indexOf(bone)]);
-        skeleton = new THREE.Skeleton(bones, part.skeleton.boneInverses);
-      }
-      part.bind(skeleton, NO_TURN);
-    }
-  });
-  return copy;
 }

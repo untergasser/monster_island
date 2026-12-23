@@ -3,7 +3,8 @@
  * near and bites them: its bite costs the player a heart. In the jungle lie legs of meat: the
  * player picks them up when she walks over them and throws them with F (or the meat button).
  * A T-Rex that has eaten meat is tame for a while: she can jump onto it and ride it, and it
- * bites the monsters it meets. Jumping again, she gets off. Their bodies are in monsters.js.
+ * bites the monsters it meets. Jumping again, she gets off. Their bodies are in reptiles.js, the
+ * legs of meat in animals.js.
  */
 'use strict';
 
@@ -14,23 +15,14 @@ const BITE_PAUSE = 3;             // seconds between two bites
 const MEAT_NOTICE = 30;           // meters: so far a T-Rex smells thrown meat
 const TAME_TIME = 180;            // seconds it stays tame after eating
 const RIDE_SPEED = [6, 10];       // meters per second when she rides: walking, running
+const SEAT_HEIGHT = 1.74;         // where she sits: her feet would be so high above its feet
 const MEAT_COUNT = 16;            // legs of meat in the jungle
 const MEAT_BACK = 120;            // seconds until a picked up leg of meat lies there again
 const MOST_MEAT = 3;              // she can carry so many
+const MEAT_SEEN = 120;            // meters: farther away it is not drawn
+const TREX_LOST = 200;            // meters from its home: so far away it does not walk back
 
 const trexRandom = createRandom(3131);
-
-/** The shape of a leg of meat for many copies, see buildMeat() in monsters.js. */
-function meatShape() {
-  const shapes = new Shapes();
-  shapes.ball(0.11, '#b5462f', [0, 0.11, 0.05], [1, 0.9, 1.4]);
-  shapes.ball(0.08, '#d9705a', [0, 0.15, 0.12], [1, 0.6, 1.1]);
-  shapes.limb(0.025, [0, 0.11, -0.08], [0, 0.11, -0.22], '#f4efe2');
-  for (const side of [-1, 1]) {
-    shapes.ball(0.035, '#f4efe2', [side * 0.025, 0.11, -0.24]);
-  }
-  return shapes.finish();
-}
 
 /** Legs of meat: lying in the jungle, flying after a throw, and lying where they fell. */
 function buildMeatPieces() {
@@ -98,9 +90,12 @@ function moveMeat(seconds, time) {
   }
   data.flying = flying;
   data.bait = data.bait.filter((bait) => time < bait.until);
-  // Draw all pieces: lying, flying and thrown
+  // Draw the pieces near the camera: lying, flying and thrown
   let count = 0;
   const show = (piece) => {
+    if (Math.hypot(piece.x - camera.position.x, piece.z - camera.position.z) > MEAT_SEEN) {
+      return;
+    }
     placeSpot.set(piece.x, piece.y, piece.z);
     placeTurn.setFromAxisAngle(UP_AXIS, piece.turn);
     placeSize.setScalar(1.3);
@@ -116,20 +111,6 @@ function moveMeat(seconds, time) {
 
 
 // ----- The T-Rexes -----
-
-/** Who a wild T-Rex hunts: a guinea pig that follows her first, the player or a monster on the
-    ground near it. A tame one hunts only monsters (see findEnemy() in shots.js). */
-function findPrey(creature, isTame) {
-  const prey = findEnemy(creature, TREX_CHASE);
-  if (prey === player && isTame) {
-    return null;
-  }
-  if (prey !== null && prey !== player && !prey.pet) {
-    const isOnGround = Math.abs(prey.y - groundHeight(prey.x, prey.z)) < 0.5;
-    return isOnGround && !prey.kind.isBoss ? prey : null;
-  }
-  return prey;
-}
 
 /** It bites: the player loses a heart, so does a guinea pig that follows her, a monster is
     pushed away. */
@@ -175,6 +156,16 @@ function nearestBait(creature) {
   return best;
 }
 
+/** After a ride it can be far from the jungle. When it is wild again and nobody sees it, it is
+    back at its home. */
+function bringTrexHome(creature, time) {
+  const fromHome = Math.hypot(creature.x - creature.homeX, creature.z - creature.homeZ);
+  if (fromHome > TREX_LOST && !creature.isSeen && time > creature.trex.tameUntil) {
+    creature.x = creature.homeX;
+    creature.z = creature.homeZ;
+  }
+}
+
 /** For every update of a T-Rex: it goes to meat and eats it, hunts and bites, or walks around.
     While she rides it, she steers it (see rideTrex()). */
 function moveTrex(creature, seconds, time) {
@@ -186,7 +177,7 @@ function moveTrex(creature, seconds, time) {
   if (player.riding === creature) {
     return;
   }
-  const isTame = time < trex.tameUntil;
+  bringTrexHome(creature, time);
   if (trex.eating > 0) {
     trex.eating -= seconds;
     creature.speed = 0;
@@ -209,7 +200,8 @@ function moveTrex(creature, seconds, time) {
     }
     return;
   }
-  const prey = creature.isSeen ? findPrey(creature, isTame) : null;
+  // A wild one hunts her or a monster near it, a tame one only monsters (see shots.js)
+  const prey = creature.isSeen ? findEnemy(creature, TREX_CHASE) : null;
   if (prey !== null) {
     huntOrBite(creature, prey, seconds, time);
     return;
@@ -272,16 +264,15 @@ function rideTrex(seconds, command, cameraAngle, time) {
     speed = (command.isRunning ? RIDE_SPEED[1] : RIDE_SPEED[0]) * strength;
   }
   stepAhead(trex, seconds, speed, (x, z) => canTrexStep(trex, x, z));
-  const prey = findPrey(trex, true);
-  if (prey !== null && Math.hypot(prey.x - trex.x, prey.z - trex.z) < BITE_REACH
-    && time >= trex.trex.nextBite) {
+  const prey = findEnemy(trex, BITE_REACH);
+  if (prey !== null && time >= trex.trex.nextBite) {
     bite(trex, prey, time);
   }
-  // She sits on its back, a little behind its neck
+  // She sits on its back, just behind its neck, and goes up and down with its steps
   player.heading = trex.heading;
-  player.x = trex.x - Math.sin(trex.heading) * 0.3;
-  player.z = trex.z - Math.cos(trex.heading) * 0.3;
-  player.y = trex.y + 2.05;
+  player.x = trex.x - Math.sin(trex.heading) * 0.15;
+  player.z = trex.z - Math.cos(trex.heading) * 0.15;
+  player.y = trex.y + SEAT_HEIGHT + trex.lift;
   player.speed = 0;
   player.isOnGround = true;
   player.isSwimming = false;

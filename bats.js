@@ -1,7 +1,7 @@
 /*
  * The bats live in the caves and are harmless. By day they fly to and fro in the tunnels; at
  * night they fly out of the entrance and circle in the dark sky near their cave, and at dawn
- * they fly back in. Their bodies are built in monsters.js.
+ * they fly back in. Their bodies are built in flyers.js.
  */
 'use strict';
 
@@ -9,9 +9,6 @@ const BAT_CIRCLE = [15, 55];      // meters: how far from the entrance they circ
 const BAT_HEIGHT = [8, 26];       // meters above the ground
 
 const batRandom = createRandom(6363);
-
-/** Out of the entrance in a cave: the place in front of it, where they gather. */
-const caveDoor = (cave) => FLAT_PLACES.find((flat) => flat.cave === cave);
 
 /** Flying toward a point at its speed. Returns true when it is there. */
 function batFliesTo(creature, seconds, x, y, z) {
@@ -34,7 +31,7 @@ function batFliesTo(creature, seconds, x, y, z) {
 function moveBat(creature, seconds, time) {
   const isNight = weather.userData.daylight < 0.3;
   const state = creature.batState ?? 'cave';
-  const door = caveDoor(creature.cave ?? creature.home);
+  const door = doorOf(creature.cave ?? creature.home);
   if (state === 'cave') {
     if (isNight) {
       creature.direction = -1;
@@ -47,7 +44,7 @@ function moveBat(creature, seconds, time) {
   if (state === 'leaving') {
     // Along the tunnel to the entrance, then out into the night
     creature.along -= creature.kind.speed * seconds;
-    if (creature.along > 1) {
+    if (creature.along > -DOOR_WAY) {
       const spot = caveSpot(creature.cave, creature.along);
       Object.assign(creature, { x: spot.x, z: spot.z, y: spot.floor + spot.roof * 0.55,
         heading: Math.atan2(-spot.alongX, -spot.alongZ), speed: creature.kind.speed });
@@ -72,8 +69,9 @@ function moveBat(creature, seconds, time) {
     return;
   }
   // At dawn back to the entrance and into the cave
-  if (batFliesTo(creature, seconds, door.x, door.height + 2.5, door.z)) {
-    Object.assign(creature, { cave: creature.home, along: 2, direction: 1, batState: 'cave' });
+  if (batFliesTo(creature, seconds, door.x, door.height + 3, door.z)) {
+    Object.assign(creature, { cave: creature.home, along: -DOOR_WAY, side: 0, direction: 1,
+      batState: 'cave' });
   }
 }
 

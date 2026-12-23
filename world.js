@@ -13,6 +13,7 @@ const COLORS = {
   seaFloor: new THREE.Color('#d9c48c'),
   gravel: new THREE.Color('#b3a58c'),
   mud: new THREE.Color('#7d7458'),
+  water: new THREE.Color('#3fb0b4'),
   grass: new THREE.Color('#8ccf4d'),
   meadow: new THREE.Color('#a8d95b'),
   forest: new THREE.Color('#4f8f37'),
@@ -48,6 +49,22 @@ function colorOfRock(x, z, height, desert, nearVolcano, target) {
   return target.lerp(COLORS.basalt, nearVolcano);
 }
 
+/** The same for a place of which only the height is known. */
+function rockColorAt(x, z, height, target) {
+  const toVolcano = Math.hypot(x - VOLCANO.x, z - VOLCANO.z);
+  return colorOfRock(x, z, height, desertShare(x, z),
+    smoothstep(VOLCANO.foot * 0.85, VOLCANO.foot * 0.6, toVolcano), target);
+}
+
+/** What lies on top of the stones at the place that was last asked for with groundColor(): moss,
+    sand, ash or snow. share: how much of it, from 0 to 1. */
+const onStones = { color: new THREE.Color(), share: 0 };
+
+/** Through water the ground looks blue and green, the deeper the more. */
+function lookThroughWater(color, depth) {
+  return color.lerp(COLORS.water, 0.75 * (1 - Math.exp(-0.4 * Math.max(depth, 0))));
+}
+
 /** The color of the ground at a place. steep: 0 flat, 1 vertical. */
 function groundColor(x, z, height, steep, target) {
   const water = waterLevel(x, z);
@@ -61,13 +78,17 @@ function groundColor(x, z, height, steep, target) {
   const color = target.copy(COLORS.grass);
   color.lerp(COLORS.meadow, smoothstep(0.4, 0.7, fractalNoise(x * 0.02, z * 0.02, 5, 2)));
   color.lerp(COLORS.forest, forestShare(x, z) * 0.85);
-  color.lerp(COLORS.jungle, jungle * 0.9);
-  color.lerp(COLORS.jungleDark, jungle * fractalNoise(x * 0.03, z * 0.03, 15, 2) * 0.6);
+  if (jungle > 0) {
+    color.lerp(COLORS.jungle, jungle * 0.9);
+    color.lerp(COLORS.jungleDark, jungle * fractalNoise(x * 0.03, z * 0.03, 15, 2) * 0.6);
+  }
   color.multiplyScalar(0.93 + 0.12 * fractalNoise(x * 0.07, z * 0.07, 9, 2));    // patches
   color.lerp(COLORS.alpine, smoothstep(TREE_LINE - 50, TREE_LINE + 30, height));
-  color.lerp(COLORS.desert, desert);
-  color.lerp(COLORS.desertDark, desert * 0.6 * smoothstep(0.45, 0.75,
-    fractalNoise(x * 0.012, z * 0.012, 17, 3)));
+  if (desert > 0) {
+    color.lerp(COLORS.desert, desert);
+    color.lerp(COLORS.desertDark, desert * 0.6 * smoothstep(0.45, 0.75,
+      fractalNoise(x * 0.012, z * 0.012, 17, 3)));
+  }
 
   // Shores: sand at the sea, gravel at the lakes and the river, and below the water
   color.lerp(isSea ? COLORS.sand : COLORS.gravel, smoothstep(isSea ? 4 : 1.8, isSea ? 1.5 : 0.5,
@@ -75,16 +96,24 @@ function groundColor(x, z, height, steep, target) {
   color.lerp(isSea ? COLORS.wetSand : COLORS.mud, smoothstep(0.6, -0.8, aboveWater));
   color.lerp(isSea ? COLORS.seaFloor : COLORS.mud, smoothstep(-2, -6, aboveWater));
 
-  // Rock where it is steep, ash on the volcano
+  // Ash on the volcano. Snow high up, with a ragged border; not on the warm volcano
   color.lerp(COLORS.ash, nearVolcano * smoothstep(1, 8, aboveWater));
-  const rocky = smoothstep(0.32, 0.52, steep) * smoothstep(0.5, 4, aboveWater);
-  color.lerp(colorOfRock(x, z, height, desert, nearVolcano, rockColor), rocky);
+  let snow = 0;
+  if (height > SNOW_LINE - 40) {
+    const snowLine = SNOW_LINE + 50 * (fractalNoise(x * 0.008, z * 0.008, 19, 3) - 0.5);
+    snow = smoothstep(snowLine - 12, snowLine + 12, height) * (1 - nearVolcano);
+  }
+  onStones.color.copy(color).lerp(COLORS.snow, snow);
+  onStones.share = smoothstep(0.5, 3, aboveWater) * Math.max(snow, 0.75 - 0.4 * nearVolcano
+    - 0.35 * smoothstep(0.4, 0.6, steep));
 
-  // Snow high up where it is not too steep, with a ragged border; not on the warm volcano
-  const snowLine = SNOW_LINE + 50 * (fractalNoise(x * 0.008, z * 0.008, 19, 3) - 0.5);
-  const snow = smoothstep(snowLine - 12, snowLine + 12, height) * smoothstep(0.62, 0.42, steep)
-    * (1 - nearVolcano);
-  color.lerp(COLORS.snow, snow);
+  // Rock where it is steep, there the snow slides off
+  const rocky = smoothstep(0.32, 0.52, steep)
+    * smoothstep(0.5, lerp(4, 1.2, smoothstep(0.45, 0.6, steep)), aboveWater);
+  if (rocky > 0) {
+    color.lerp(colorOfRock(x, z, height, desert, nearVolcano, rockColor), rocky);
+  }
+  color.lerp(COLORS.snow, snow * smoothstep(0.62, 0.42, steep));
   color.lerp(COLORS.crater, smoothstep(VOLCANO.craterRadius - 10, VOLCANO.craterRadius - 30,
     toVolcano));
 
@@ -97,11 +126,12 @@ function groundColor(x, z, height, steep, target) {
       color.copy(COLORS.path);
     }
   }
+  // Trodden earth in front of the caves
   for (const flat of FLAT_PLACES) {
     const near = smoothstep(flat.radius + 10, flat.radius - 2, Math.hypot(x - flat.x, z - flat.z));
-    color.lerp(COLORS.dirt, near * 0.8);
+    color.lerp(COLORS.dirt, near * 0.8 * smoothstep(0.5, 0.3, steep));
   }
-  return color;
+  return lookThroughWater(color, -aboveWater);
 }
 
 /** How much the ground has ripples of sand: in the desert and on beaches. 0 to 1. */
@@ -111,47 +141,95 @@ function rippleShare(x, z, height, steep) {
 }
 
 
+// ----- The colors of the whole ground, computed once -----
+
+/** The colors at the corners of the ground triangles. paint: the color of the ground and, as the
+    fourth number, how much it has ripples of sand. onStones: what lies on top of the stones there,
+    and how much of it. All from 0 to 255, colors as their square root, so that dark ones are
+    exact enough. */
+const groundPaint = {
+  paint: new Uint8Array(GRID_COUNT * GRID_COUNT * 4),
+  onStones: new Uint8Array(GRID_COUNT * GRID_COUNT * 4),
+};
+
+/** Deeper below the sea nobody sees the ground. */
+const DEEP_SEA = -16;
+
+/** The steepest of the four ways from a corner of the grid to its neighbors: 0 flat, 1 vertical.
+    At the foot and at the top of a rock wall it is steep, although the ground beside it is flat. */
+function steepestWay(column, row) {
+  const at = (c, r) => heightGrid[clamp(r, 0, GRID_COUNT - 1) * GRID_COUNT
+    + clamp(c, 0, GRID_COUNT - 1)];
+  const here = at(column, row);
+  const step = Math.max(Math.abs(at(column + 1, row) - here), Math.abs(at(column - 1, row) - here),
+    Math.abs(at(column, row + 1) - here), Math.abs(at(column, row - 1) - here));
+  return 1 - GROUND_CELL / Math.hypot(GROUND_CELL, step);
+}
+
+function paintGround() {
+  const color = new THREE.Color();
+  const toByte = (value) => Math.round(255 * Math.sqrt(clamp(value, 0, 1)));
+  const seaFloor = [...lookThroughWater(color.copy(COLORS.seaFloor), -DEEP_SEA).toArray()
+    .map(toByte), 0];
+  for (let row = 0; row < GRID_COUNT; row += 1) {
+    const z = row * GROUND_CELL - GROUND_SIZE / 2;
+    for (let column = 0; column < GRID_COUNT; column += 1) {
+      const corner = row * GRID_COUNT + column;
+      const i = corner * 4;
+      const height = heightGrid[corner];
+      if (height < DEEP_SEA) {
+        groundPaint.paint.set(seaFloor, i);
+        continue;
+      }
+      const x = column * GROUND_CELL - GROUND_SIZE / 2;
+      const steep = Math.max(gridSteepness(column, row), 0.85 * steepestWay(column, row));
+      groundColor(x, z, height, steep, color);
+      groundPaint.paint[i] = toByte(color.r);
+      groundPaint.paint[i + 1] = toByte(color.g);
+      groundPaint.paint[i + 2] = toByte(color.b);
+      groundPaint.paint[i + 3] = Math.round(255 * rippleShare(x, z, height, steep));
+      groundPaint.onStones[i] = toByte(onStones.color.r);
+      groundPaint.onStones[i + 1] = toByte(onStones.color.g);
+      groundPaint.onStones[i + 2] = toByte(onStones.color.b);
+      groundPaint.onStones[i + 3] = Math.round(255 * clamp(onStones.share, 0, 1));
+    }
+  }
+}
+
+
 // ----- The ground as a picture -----
 
-/** Crayon strokes on every surface, seen from three sides, so that nothing looks too smooth. */
-const CRAYON_SHADER = `
-  float crayonStrokes(vec3 place) {
-    vec3 p = place * 1.7;
-    float a = sin(p.x * 3.1 + p.z * 1.7 + sin(p.y * 2.3)) * 0.5 + 0.5;
-    float b = sin(p.z * 2.9 - p.x * 1.3 + sin(p.x * 1.9 + p.y)) * 0.5 + 0.5;
-    return 0.92 + 0.08 * min(a, b);
-  }`;
-
-/** Layers of rock on steep slopes, with cracks, and ripples of sand in the desert. The noise
-    uses no sine of large numbers, which is not exact enough on tablets. */
-const GROUND_DETAIL_SHADER = `
-  float groundHash(vec2 p) {
-    vec3 q = fract(vec3(p.xyx) * 0.1031);
-    q += dot(q, q.yzx + 33.33);
-    return fract((q.x + q.y) * q.z);
-  }
-  float groundNoise(vec2 p) {
-    vec2 corner = floor(p);
-    vec2 inside = fract(p);
-    vec2 blend = inside * inside * (3.0 - 2.0 * inside);
-    float top = mix(groundHash(corner), groundHash(corner + vec2(1.0, 0.0)), blend.x);
-    float bottom = mix(groundHash(corner + vec2(0.0, 1.0)), groundHash(corner + vec2(1.0, 1.0)),
-      blend.x);
-    return mix(top, bottom, blend.y);
-  }
-  float rockLayers(vec3 place) {
-    float bend = 7.0 * groundNoise(place.xz * 0.018) + 2.0 * groundNoise(place.xz * 0.09);
-    float height = place.y + bend;
-    float layer = groundNoise(vec2(height * 0.85, 3.5));
-    float fine = groundNoise(vec2(height * 3.7, (place.x + place.z) * 0.06));
-    float crack = smoothstep(0.78, 0.96, groundNoise(vec2((place.x - place.z) * 0.3,
-      height * 0.07)));
-    return (0.8 + 0.24 * layer) * (0.94 + 0.1 * fine) * (1.0 - 0.3 * crack);
-  }
-  float sandRipples(vec3 place) {
-    float wave = dot(place.xz, vec2(0.93, 0.37)) * 2.4 + 1.8 * sin(place.z * 0.13 + place.x * 0.05);
-    return 1.0 + 0.055 * sin(wave);
-  }`;
+/** Rock on steep slopes: layers that lie above each other, large and small split faces, dark
+    cracks. Elsewhere soft spots and small bumps, and ripples of sand in the desert. */
+const GROUND_SHADER = `
+  #include <normal_fragment_maps>
+  vec3 facing = normalize(groundUp);
+  // How steep the triangle itself is: beside a ledge the smooth normal does not say it. Only the
+  // skirts of the squares are quite vertical: they look like the ground above them
+  vec3 flatFacing = normalize(cross(dFdx(groundPlace), dFdy(groundPlace)) + vec3(0.0, 1e-12, 0.0));
+  float flatness = abs(flatFacing.y);
+  float wall = (1.0 - smoothstep(0.4, 0.55, flatness)) * step(0.08, flatness);
+  float rocky = max(wall, smoothstep(0.24, 0.45, 1.0 - facing.y));
+  vec4 large = rockRelief(groundPlace * vec3(0.05, 0.085, 0.05), facing);
+  vec4 small = rockRelief(groundPlace * vec3(0.23, 0.36, 0.23) + 0.37, facing);
+  float spots = texture2D(rockPicture, groundPlace.xz * 0.017).a;
+  float patches = texture2D(rockPicture, groundPlace.xz * 0.14).a;
+  float layers = texture2D(rockPicture, vec2((groundPlace.y + 16.0 * spots) * 0.11, 0.3)).a;
+  float rock = (0.74 + 0.5 * layers) * (0.55 + 0.45 * large.w + 0.45 * small.w);
+  float earth = 0.8 + 0.2 * spots + 0.24 * patches;
+  // Grass does not grow on rock walls
+  float green = diffuseColor.g - max(diffuseColor.r, diffuseColor.b);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.33, 0.28, 0.23),
+    rocky * smoothstep(0.02, 0.16, green));
+  diffuseColor.rgb *= mix(earth, rock, rocky);
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.42, 0.48, 0.6), shadeAt(groundPlace.xz));
+  // Ripples of sand; far away, where they are finer than the pixels, they fade
+  float wave = dot(groundPlace.xz, vec2(0.93, 0.37)) * 3.1
+    + 2.2 * sin(groundPlace.z * 0.13 + groundPlace.x * 0.05) + 5.0 * spots;
+  float fade = 1.0 - smoothstep(0.2, 1.2, fwidth(wave));
+  vec3 rise = mix(0.2 * small.xyz, 2.6 * large.xyz + 1.7 * small.xyz, rocky)
+    + vec3(0.93, 0.0, 0.37) * (cos(wave) * 0.24 * fade * groundRipples);
+  normal = normalize((viewMatrix * vec4(tiltBy(facing, rise), 0.0)).xyz);`;
 
 /** The ground is cut into squares like a map that is folded twice: 4 x 4 large squares of 768 m,
     each of them 2 x 2 small squares of 384 m. Near the camera the small squares are drawn with
@@ -224,7 +302,9 @@ function addSkirt(corners, edges, step) {
 /** A square of the ground from the grid corner firstColumn, firstRow, cells wide, with a point
     at every stride-th corner. It gets one mesh for every step in steps (points per triangle),
     which share their points. null if it lies deep in the sea, where the water hides it. */
-function buildGroundPiece(firstColumn, firstRow, cells, stride, steps, material) {
+function buildGroundPiece(firstColumn, firstRow, cells, stride, steps, materials) {
+  const material = hasCaveOpening(firstColumn, firstRow, cells) ? materials.withHoles
+    : materials.plain;
   const side = cells / stride + 1;
   let highest = -Infinity;
   let lowest = Infinity;
@@ -235,28 +315,28 @@ function buildGroundPiece(firstColumn, firstRow, cells, stride, steps, material)
       lowest = Math.min(lowest, height);
     }
   }
-  if (highest < -16) {
+  if (highest < DEEP_SEA) {
     return null;
   }
   const count = side * side + 4 * side;
   const places = new Float32Array(count * 3);
   const normals = new Int8Array(count * 3);
-  const colors = new Float32Array(count * 3);
-  const details = new Uint8Array(count);
+  const paint = new Uint8Array(count * 4);
   const normal = new THREE.Vector3();
-  const color = new THREE.Color();
   const setPoint = (point, column, row, drop) => {
     const gridColumn = firstColumn + column * stride;
     const gridRow = firstRow + row * stride;
-    const x = gridColumn * GROUND_CELL - GROUND_SIZE / 2;
-    const z = gridRow * GROUND_CELL - GROUND_SIZE / 2;
-    const height = heightGrid[gridRow * GRID_COUNT + gridColumn];
-    places.set([x, height - drop, z], point * 3);
+    const corner = gridRow * GRID_COUNT + gridColumn;
+    places[point * 3] = gridColumn * GROUND_CELL - GROUND_SIZE / 2;
+    places[point * 3 + 1] = heightGrid[corner] - drop;
+    places[point * 3 + 2] = gridRow * GROUND_CELL - GROUND_SIZE / 2;
     gridNormal(gridColumn, gridRow, stride, normal);
-    normals.set([normal.x * 127, normal.y * 127, normal.z * 127].map(Math.round), point * 3);
-    const steep = 1 - gridNormal(gridColumn, gridRow, 1, normal).y;
-    groundColor(x, z, height, steep, color).toArray(colors, point * 3);
-    details[point] = Math.round(255 * rippleShare(x, z, height, steep));
+    normals[point * 3] = Math.round(normal.x * 127);
+    normals[point * 3 + 1] = Math.round(normal.y * 127);
+    normals[point * 3 + 2] = Math.round(normal.z * 127);
+    for (let k = 0; k < 4; k += 1) {
+      paint[point * 4 + k] = groundPaint.paint[corner * 4 + k];
+    }
   };
   for (let row = 0; row < side; row += 1) {
     for (let column = 0; column < side; column += 1) {
@@ -283,8 +363,7 @@ function buildGroundPiece(firstColumn, firstRow, cells, stride, steps, material)
 
   const placeAttribute = new THREE.BufferAttribute(places, 3);
   const normalAttribute = new THREE.BufferAttribute(normals, 3, true);
-  const colorAttribute = new THREE.BufferAttribute(colors, 3);
-  const detailAttribute = new THREE.BufferAttribute(details, 1, true);
+  const paintAttribute = new THREE.BufferAttribute(paint, 4, true);
   const size = cells * GROUND_CELL;
   const middle = new THREE.Vector3((firstColumn + cells / 2) * GROUND_CELL - GROUND_SIZE / 2,
     (highest + lowest) / 2, (firstRow + cells / 2) * GROUND_CELL - GROUND_SIZE / 2);
@@ -297,8 +376,7 @@ function buildGroundPiece(firstColumn, firstRow, cells, stride, steps, material)
     const shape = new THREE.BufferGeometry();
     shape.setAttribute('position', placeAttribute);
     shape.setAttribute('normal', normalAttribute);
-    shape.setAttribute('color', colorAttribute);
-    shape.setAttribute('ripples', detailAttribute);
+    shape.setAttribute('paint', paintAttribute);
     shape.setIndex(corners);
     shape.boundingSphere = sphere;
     const mesh = new THREE.Mesh(shape, material);
@@ -308,66 +386,83 @@ function buildGroundPiece(firstColumn, firstRow, cells, stride, steps, material)
   return { meshes, middle, size, lowest, highest, children: [] };
 }
 
-function makeGroundMaterial() {
+/** The material of the ground. withHoles: cut out where a cave tunnel comes out of the ground.
+    Only the squares with a cave get it, because the holes make drawing slower. */
+function makeGroundMaterial(withHoles) {
   const { starts, ends } = caveSegmentsForShader();
-  const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const material = new THREE.MeshLambertMaterial();
+  const holes = withHoles ? `
+    for (int i = 0; i < ${starts.length}; i++) {
+      vec2 a = caveStarts[i].xz;
+      vec2 b = caveEnds[i].xz;
+      vec2 way = b - a;
+      float part = dot(groundPlace.xz - a, way) / dot(way, way);
+      float side = length(groundPlace.xz - a - part * way) / caveStarts[i].w;
+      float floorHeight = mix(caveStarts[i].y, caveEnds[i].y, part);
+      float roof = caveEnds[i].w * sqrt(max(0.0, 1.0 - side * side));
+      if (part >= 0.0 && part <= 1.0 && side < 1.0 && groundPlace.y > floorHeight - 0.4
+          && groundPlace.y < floorHeight + roof) {
+        discard;
+      }
+    }` : '';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.caveStarts = { value: starts };
     shader.uniforms.caveEnds = { value: ends };
+    shader.uniforms.shadePicture = shade.picture;
+    shader.uniforms.shadePlace = shade.place;
+    shader.uniforms.rockPicture = { value: ROCK_PICTURE };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute float ripples;
+        attribute vec4 paint;
         varying vec3 groundPlace;
         varying vec3 groundUp;
+        varying vec3 groundColor;
         varying float groundRipples;`)
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
         groundPlace = (modelMatrix * vec4(transformed, 1.0)).xyz;
         groundUp = normal;
-        groundRipples = ripples;`);
+        groundColor = paint.rgb * paint.rgb;
+        groundRipples = paint.a;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 groundPlace;
         varying vec3 groundUp;
+        varying vec3 groundColor;
         varying float groundRipples;
         uniform vec4 caveStarts[${starts.length}];
         uniform vec4 caveEnds[${ends.length}];
-        ${CRAYON_SHADER}
-        ${GROUND_DETAIL_SHADER}`)
-      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-        // Holes where a cave tunnel comes out of the ground
-        for (int i = 0; i < ${starts.length}; i++) {
-          vec2 a = caveStarts[i].xz;
-          vec2 b = caveEnds[i].xz;
-          vec2 way = b - a;
-          float part = dot(groundPlace.xz - a, way) / dot(way, way);
-          float side = length(groundPlace.xz - a - part * way) / caveStarts[i].w;
-          float floorHeight = mix(caveStarts[i].y, caveEnds[i].y, part);
-          float roof = caveEnds[i].w * sqrt(max(0.0, 1.0 - side * side));
-          if (part >= 0.0 && part <= 1.0 && side < 1.0 && groundPlace.y > floorHeight - 0.4
-              && groundPlace.y < floorHeight + roof - 0.2) {
-            discard;
-          }
-        }`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        float steep = 1.0 - normalize(groundUp).y;
-        diffuseColor.rgb *= crayonStrokes(groundPlace);
-        diffuseColor.rgb *= mix(1.0, rockLayers(groundPlace), smoothstep(0.28, 0.5, steep));
-        diffuseColor.rgb *= mix(1.0, sandRipples(groundPlace), groundRipples);`);
+        ${ROCK_SHADER}
+        ${SHADE_SHADER}`)
+      .replace('#include <clipping_planes_fragment>', holes)
+      .replace('#include <color_fragment>', 'diffuseColor.rgb = groundColor;')
+      .replace('#include <normal_fragment_maps>', GROUND_SHADER);
   };
+  material.customProgramCacheKey = () => `ground ${withHoles}`;
   return material;
+}
+
+/** Is a cave opening in this square of the ground? */
+function hasCaveOpening(firstColumn, firstRow, cells) {
+  const left = firstColumn * GROUND_CELL - GROUND_SIZE / 2;
+  const top = firstRow * GROUND_CELL - GROUND_SIZE / 2;
+  const size = cells * GROUND_CELL;
+  const margin = 40;
+  return FLAT_PLACES.some((flat) => flat.x > left - margin && flat.x < left + size + margin
+    && flat.z > top - margin && flat.z < top + size + margin);
 }
 
 /** All squares of the ground: four quarters, each with 2 x 2 large squares, each with 2 x 2
     small squares. */
 function buildGround() {
-  const material = makeGroundMaterial();
+  paintGround();
+  const materials = { plain: makeGroundMaterial(false), withHoles: makeGroundMaterial(true) };
   const ground = new THREE.Group();
   ground.name = 'ground';
   const quarters = [];
   for (let quarterRow = 0; quarterRow < 2; quarterRow += 1) {
     for (let quarterColumn = 0; quarterColumn < 2; quarterColumn += 1) {
       const quarter = buildGroundPiece(quarterColumn * 4 * SMALL_CELLS,
-        quarterRow * 4 * SMALL_CELLS, 4 * SMALL_CELLS, 8, [1], material);
+        quarterRow * 4 * SMALL_CELLS, 4 * SMALL_CELLS, 8, [1], materials);
       if (quarter === null) {
         continue;
       }
@@ -376,14 +471,14 @@ function buildGround() {
           const largeFirstColumn = (quarterColumn * 4 + largeColumn * 2) * SMALL_CELLS;
           const largeFirstRow = (quarterRow * 4 + largeRow * 2) * SMALL_CELLS;
           const large = buildGroundPiece(largeFirstColumn, largeFirstRow, 2 * SMALL_CELLS, 4, [1],
-            material);
+            materials);
           if (large === null) {
             continue;
           }
           for (let smallRow = 0; smallRow < 2; smallRow += 1) {
             for (let smallColumn = 0; smallColumn < 2; smallColumn += 1) {
               const small = buildGroundPiece(largeFirstColumn + smallColumn * SMALL_CELLS,
-                largeFirstRow + smallRow * SMALL_CELLS, SMALL_CELLS, 1, [1, 2], material);
+                largeFirstRow + smallRow * SMALL_CELLS, SMALL_CELLS, 1, [1, 2], materials);
               if (small !== null) {
                 large.children.push(small);
               }
@@ -454,114 +549,241 @@ function updateGround(ground, place) {
 function daylightIn(cave, along) {
   const total = cave.lengths.at(-1);
   const fromOpening = cave.isOpenAtEnd ? Math.min(along, total - along) : along;
-  return 1 - 0.92 * smoothstep(1, 18, fromOpening);
+  return 1 - 0.92 * smoothstep(-5, 11, fromOpening);
 }
 
-/** A tunnel: rings around the middle line of the cave, a flat floor and a rough round roof.
-    A closed cave ends in a round wall. Every point knows how much daylight reaches it. */
-function buildCave(cave, random) {
-  const around = 14;                      // points on each ring
+/** A shape that is put together point by point. Every point knows how much daylight and how much
+    colored light of the crystals reaches it. */
+class CaveShape {
+  constructor() {
+    this.places = [];
+    this.colors = [];
+    this.lights = [];
+    this.crystalLights = [];
+    this.corners = [];
+  }
+
+  /** Returns the number of the new point. */
+  addPoint(x, y, z, color, brightness, light) {
+    this.places.push(x, y, z);
+    this.colors.push(color.r * brightness, color.g * brightness, color.b * brightness);
+    this.lights.push(light);
+    this.crystalLights.push(...addCrystalLight(x, y, z, crystalGlow.setRGB(0, 0, 0)).toArray());
+    return this.lights.length - 1;
+  }
+
+  finish() {
+    const shape = new THREE.BufferGeometry();
+    shape.setAttribute('position', new THREE.Float32BufferAttribute(this.places, 3));
+    shape.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3));
+    shape.setAttribute('daylight', new THREE.Float32BufferAttribute(this.lights, 1));
+    shape.setAttribute('crystalLight', new THREE.Float32BufferAttribute(this.crystalLights, 3));
+    shape.setIndex(this.corners);
+    shape.computeVertexNormals();
+    return shape;
+  }
+}
+
+const crystalGlow = new THREE.Color();
+
+const ENTRANCE_LENGTH = 5;    // meters: here the tunnel goes through the hole in the ground
+
+/** The rings around the middle line of a cave, about every 2 m: place, floor, width and roof,
+    the direction to the side, how much daylight there is, and isEntrance: near an opening. */
+function ringsOfCave(cave) {
   const rings = [];
   const { points, floors } = withPortals(cave);
+  const total = cave.lengths.at(-1);
   let along = -PORTAL;
   for (let i = 0; i < points.length - 1; i += 1) {
     const [ax, az, aWidth, aRoof] = points[i];
     const [bx, bz, bWidth, bRoof] = points[i + 1];
     const length = Math.hypot(bx - ax, bz - az);
-    const isPortal = i === 0 || (cave.isOpenAtEnd && i === points.length - 2);
-    const steps = isPortal ? 1 : 6;       // rings between two points
+    const steps = Math.ceil(length / 2);
     const last = i === points.length - 2 ? steps : steps - 1;
     for (let step = 0; step <= last; step += 1) {
       const part = step / steps;
+      const here = along + part * length;
       rings.push({
         x: lerp(ax, bx, part), z: lerp(az, bz, part), floor: lerp(floors[i], floors[i + 1], part),
         width: lerp(aWidth, bWidth, part), roof: lerp(aRoof, bRoof, part),
-        sideX: -(bz - az) / length, sideZ: (bx - ax) / length, isSmooth: isPortal,
-        light: daylightIn(cave, along + part * length),
+        sideX: -(bz - az) / length, sideZ: (bx - ax) / length, light: daylightIn(cave, here),
+        isEntrance: here < ENTRANCE_LENGTH || (cave.isOpenAtEnd && here > total - ENTRANCE_LENGTH),
       });
     }
     along += length;
   }
-
-  const places = [];
-  const colors = [];
-  const lights = [];
-  const rock = new THREE.Color('#7b6e86');
-  const floorColor = new THREE.Color('#8d7a64');
-  const color = new THREE.Color();
-  for (const ring of rings) {
-    for (let k = 0; k <= around; k += 1) {
-      // From the floor on one side over the roof to the floor on the other side. The rings at
-      // the openings are smooth, the rock face around them hides the edge.
-      const angle = Math.PI * (k / around);
-      const isFloor = k === 0 || k === around;
-      const rough = isFloor || ring.isSmooth ? 1 : 0.88 + 0.24 * random();
-      const side = -Math.cos(angle) * ring.width * rough;
-      const up = Math.sin(angle) * ring.roof * rough;
-      places.push(ring.x + ring.sideX * side, ring.floor + up, ring.z + ring.sideZ * side);
-      color.copy(rock).multiplyScalar(0.85 + 0.3 * random());
-      colors.push(color.r, color.g, color.b);
-      lights.push(ring.light);
-    }
-  }
-  // The floor: a strip between both lowest points of every ring
-  const floorStart = places.length / 3;
-  for (const ring of rings) {
-    for (const side of [-1, 1]) {
-      places.push(ring.x + ring.sideX * side * ring.width, ring.floor + 0.02,
-        ring.z + ring.sideZ * side * ring.width);
-      color.copy(floorColor).multiplyScalar(0.9 + 0.2 * random());
-      colors.push(color.r, color.g, color.b);
-      lights.push(ring.light);
-    }
-  }
-
-  const corners = [];
-  for (let r = 0; r < rings.length - 1; r += 1) {
-    for (let k = 0; k < around; k += 1) {
-      const a = r * (around + 1) + k;
-      const b = a + around + 1;
-      corners.push(a, a + 1, b, a + 1, b + 1, b);       // seen from inside
-    }
-    const f = floorStart + r * 2;
-    corners.push(f, f + 2, f + 1, f + 1, f + 2, f + 3);
-  }
-  if (!cave.isOpenAtEnd) {
-    closeCave(rings, places, colors, lights, corners, around);
-  }
-  const shape = new THREE.BufferGeometry();
-  shape.setAttribute('position', new THREE.Float32BufferAttribute(places, 3));
-  shape.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  shape.setAttribute('daylight', new THREE.Float32BufferAttribute(lights, 1));
-  shape.setIndex(corners);
-  shape.computeVertexNormals();
-  return shape;
+  return rings;
 }
 
-/** The back wall of a closed cave: a half dome from the last ring to a point behind it. */
-function closeCave(rings, places, colors, lights, corners, around) {
-  const last = rings.at(-1);
-  const before = rings.at(-2);
-  const length = Math.hypot(last.x - before.x, last.z - before.z);
-  const deep = last.width * 0.7;
-  const tipIndex = places.length / 3;
-  places.push(last.x + ((last.x - before.x) / length) * deep, last.floor + last.roof * 0.35,
-    last.z + ((last.z - before.z) / length) * deep);
-  colors.push(0.42, 0.37, 0.47);
-  lights.push(last.light);
-  const ringStart = (rings.length - 1) * (around + 1);
-  for (let k = 0; k < around; k += 1) {
-    corners.push(ringStart + k, tipIndex, ringStart + k + 1);
+const CAVE_ROCK = new THREE.Color('#84778e');
+const CAVE_FLOOR = new THREE.Color('#94806a');
+
+/** How far the wall of a cave stands out or back at a place, as a factor for its distance from
+    the middle. */
+function caveWall(x, y, z) {
+  return 0.84 + 0.22 * spaceNoise(x * 0.3, y * 0.3, z * 0.3, 5)
+    + 0.12 * spaceNoise(x * 0.9, y * 0.9, z * 0.9, 6);
+}
+
+/** The place on the wall of a cave: angle from 0 at the floor on one side over the roof to PI at
+    the floor on the other side. */
+function onCaveWall(ring, angle) {
+  let side = -Math.cos(angle) * ring.width;
+  let up = Math.sin(angle) * ring.roof;
+  let rough = caveWall(ring.x + ring.sideX * side, ring.floor + up, ring.z + ring.sideZ * side);
+  if (ring.isEntrance) {
+    rough = Math.min(rough, 0.97);        // it must fit through the hole in the ground
   }
-  // The floor up to the wall, and both sides between the floor and the wall
-  const floorIndex = places.length / 3;
-  places.push(last.x + ((last.x - before.x) / length) * deep, last.floor + 0.02,
-    last.z + ((last.z - before.z) / length) * deep);
-  colors.push(0.5, 0.43, 0.35);
-  lights.push(last.light);
-  corners.push(ringStart, ringStart + around, floorIndex);
-  corners.push(ringStart, floorIndex, tipIndex);
-  corners.push(ringStart + around, tipIndex, floorIndex);
+  side *= rough;
+  up *= rough;
+  return [ring.x + ring.sideX * side, ring.floor + up, ring.z + ring.sideZ * side];
+}
+
+/** A dripstone from a point: it hangs from the roof (length below 0) or stands on the floor. */
+function addDripstone(shape, [x, y, z], radius, length, light) {
+  const SIDES = 7;
+  const first = shape.lights.length;
+  for (const [part, wide] of [[-0.15, 1.5], [0.05, 1], [0.35, 0.58], [0.7, 0.3], [1, 0.04]]) {
+    for (let side = 0; side < SIDES; side += 1) {
+      const angle = (side / SIDES) * Math.PI * 2;
+      const out = radius * wide * (0.8 + 0.4 * hash(side, Math.round(x * 10), 8));
+      shape.addPoint(x + Math.cos(angle) * out, y + part * length, z + Math.sin(angle) * out,
+        CAVE_ROCK, 1.05 + 0.35 * part, light);
+    }
+  }
+  for (let row = 0; row < 4; row += 1) {
+    for (let side = 0; side < SIDES; side += 1) {
+      const a = first + row * SIDES + side;
+      const b = first + row * SIDES + ((side + 1) % SIDES);
+      shape.corners.push(a, a + SIDES, b, b, a + SIDES, b + SIDES);
+    }
+  }
+}
+
+/** Dripstones on the roof and at the foot of the walls, where nobody walks. */
+function addDripstones(shape, rings, random) {
+  rings.forEach((ring, number) => {
+    if (ring.isEntrance || number < 5 || number > rings.length - 4) {
+      return;
+    }
+    for (let k = 0; k < 3; k += 1) {
+      if (random() < 0.45) {
+        const place = onCaveWall(ring, Math.PI * (0.22 + 0.56 * random()));
+        const room = place[1] - ring.floor - 3.4;          // above her head
+        const length = Math.min(room, 0.4 + 2.2 * random() ** 2);
+        if (length > 0.3) {
+          addDripstone(shape, place, 0.1 + 0.12 * length, -length, ring.light);
+        }
+      }
+    }
+    if (random() < 0.5) {
+      const side = (random() < 0.5 ? -1 : 1) * ring.width * (0.8 + 0.1 * random());
+      const length = 0.3 + 1.3 * random() ** 2;
+      addDripstone(shape, [ring.x + ring.sideX * side, ring.floor, ring.z + ring.sideZ * side],
+        0.14 + 0.16 * length, length, ring.light);
+    }
+  });
+}
+
+/** A tunnel: rings around the middle line of the cave, a flat floor and a rough round roof with
+    dripstones. A closed cave ends in a round wall. */
+function buildCave(cave, random) {
+  const AROUND = 20;                      // squares along each ring
+  const rings = ringsOfCave(cave);
+  const shape = new CaveShape();
+  for (const ring of rings) {
+    for (let k = 0; k <= AROUND; k += 1) {
+      const [x, y, z] = onCaveWall(ring, Math.PI * (k / AROUND));
+      shape.addPoint(x, y, z, CAVE_ROCK, 0.7 + 0.6 * spaceNoise(x * 0.5, y * 0.5, z * 0.5, 9),
+        ring.light);
+    }
+  }
+  for (let r = 0; r < rings.length - 1; r += 1) {
+    for (let k = 0; k < AROUND; k += 1) {
+      const a = r * (AROUND + 1) + k;
+      const b = a + AROUND + 1;
+      shape.corners.push(a, a + 1, b, a + 1, b + 1, b);       // seen from inside
+    }
+  }
+  if (!cave.isOpenAtEnd) {
+    closeCave(shape, rings, AROUND);
+  }
+  addCaveFloor(shape, rings, cave.isOpenAtEnd);
+  addDripstones(shape, rings, random);
+  return shape.finish();
+}
+
+/** A ring a little farther out than an opening and below the ground: there the floor goes under
+    the ground outside, so that there is no gap. */
+function ringBelowGround(ring, next) {
+  return { ...ring, x: ring.x + 0.3 * (ring.x - next.x), z: ring.z + 0.3 * (ring.z - next.z),
+    floor: ring.floor - 0.25 };
+}
+
+/** The floor: a strip from wall to wall, darker at its edges. */
+function addCaveFloor(shape, tunnelRings, isOpenAtEnd) {
+  const PLACES = [-1.05, -0.6, 0, 0.6, 1.05];         // across the floor, 1 is at the wall
+  const first = shape.lights.length;
+  const rings = [ringBelowGround(tunnelRings[0], tunnelRings[1]), ...tunnelRings];
+  if (isOpenAtEnd) {
+    rings.push(ringBelowGround(tunnelRings.at(-1), tunnelRings.at(-2)));
+  }
+  for (const ring of rings) {
+    for (const place of PLACES) {
+      const x = ring.x + ring.sideX * place * ring.width;
+      const z = ring.z + ring.sideZ * place * ring.width;
+      const brightness = (Math.abs(place) > 1 ? 0.6 : 0.85)
+        + 0.3 * spaceNoise(x * 0.4, 0, z * 0.4, 4);
+      shape.addPoint(x, ring.floor + 0.02, z, CAVE_FLOOR, brightness, ring.light);
+    }
+  }
+  const across = PLACES.length;
+  for (let r = 0; r < rings.length - 1; r += 1) {
+    for (let k = 0; k < across - 1; k += 1) {
+      const a = first + r * across + k;
+      const b = a + across;
+      shape.corners.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+  }
+}
+
+/** The back wall of a closed cave: a half dome from the last ring to a point behind it, and the
+    floor below it. */
+function closeCave(shape, rings, around) {
+  const last = rings.at(-1);
+  const inX = last.sideZ;                                 // the direction into the cave
+  const inZ = -last.sideX;
+  const deep = last.width * 0.7;
+  const ROWS = 4;
+  let before = (rings.length - 1) * (around + 1);
+  for (let row = 1; row <= ROWS; row += 1) {
+    const turn = (row / ROWS) * (Math.PI / 2);
+    const first = shape.lights.length;
+    for (let k = 0; k <= around; k += 1) {
+      const angle = Math.PI * (k / around);
+      const back = Math.sin(turn) * deep * caveWall(last.x + k, row, last.z);
+      const side = -Math.cos(angle) * last.width * Math.cos(turn);
+      const up = Math.sin(angle) * last.roof * lerp(1, 0.35, row / ROWS) * Math.cos(turn * 0.8);
+      const x = last.x + last.sideX * side + inX * back;
+      const z = last.z + last.sideZ * side + inZ * back;
+      shape.addPoint(x, last.floor + up, z, CAVE_ROCK, 0.7 + 0.6 * spaceNoise(x * 0.5, up * 0.5,
+        z * 0.5, 9), last.light);
+    }
+    for (let k = 0; k < around; k += 1) {
+      const a = before + k;
+      const b = first + k;
+      shape.corners.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+    before = first;
+  }
+  const corner = (side, back) => shape.addPoint(last.x + last.sideX * side + inX * back,
+    last.floor + 0.02, last.z + last.sideZ * side + inZ * back, CAVE_FLOOR, 0.7, last.light);
+  const a = corner(-last.width, 0);
+  const b = corner(last.width, 0);
+  const c = corner(-last.width * 0.5, deep);
+  const d = corner(last.width * 0.5, deep);
+  shape.corners.push(a, c, b, b, c, d);
 }
 
 /** The light of the lantern for the cave shader: where it is and how bright, see game.js. */
@@ -569,102 +791,46 @@ const caveLantern = { place: { value: new THREE.Vector3() }, strength: { value: 
 
 /** Deep in a cave only the lantern gives light: the light of the sun is dimmed there. */
 function makeCaveMaterial() {
-  const material = new THREE.MeshLambertMaterial({
-    vertexColors: true, flatShading: true, side: THREE.DoubleSide,
-  });
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.lanternPlace = caveLantern.place;
     shader.uniforms.lanternStrength = caveLantern.strength;
+    shader.uniforms.rockPicture = { value: ROCK_PICTURE };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute float daylight;
+        attribute vec3 crystalLight;
         varying vec3 cavePlace;
+        varying vec3 caveCrystals;
         varying float caveDaylight;`)
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
         cavePlace = (modelMatrix * vec4(transformed, 1.0)).xyz;
-        caveDaylight = daylight;`);
+        caveDaylight = daylight;
+        caveCrystals = crystalLight;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform vec3 lanternPlace;
         uniform float lanternStrength;
         varying vec3 cavePlace;
+        varying vec3 caveCrystals;
         varying float caveDaylight;
-        ${CRAYON_SHADER}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        diffuseColor.rgb *= crayonStrokes(cavePlace);`)
+        ${ROCK_SHADER}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        vec3 facing = inverseTransformDirection(normal, viewMatrix);
+        vec4 large = rockRelief(cavePlace * 0.13, facing);
+        vec4 small = rockRelief(cavePlace * 0.42 + 0.37, facing);
+        // The floor is smoother than the walls
+        float rough = mix(1.0, 0.35, smoothstep(0.7, 0.95, facing.y));
+        diffuseColor.rgb *= mix(1.0, 0.45 + 0.55 * large.w + 0.55 * small.w, rough);
+        facing = tiltBy(facing, rough * (2.0 * large.xyz + 1.6 * small.xyz));
+        normal = normalize((viewMatrix * vec4(facing, 0.0)).xyz);`)
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
-        float glow = lanternStrength * smoothstep(26.0, 6.0, distance(cavePlace, lanternPlace));
-        gl_FragColor.rgb *= max(caveDaylight, glow);`);
+        float glow = lanternStrength
+          * (1.0 - smoothstep(6.0, 26.0, distance(cavePlace, lanternPlace)));
+        gl_FragColor.rgb *= max(caveDaylight, glow);
+        gl_FragColor.rgb += diffuseColor.rgb * caveCrystals;`);
   };
   return material;
-}
-
-/** The rock face around a cave opening: rough rock that leans back into the mountain, with the
-    opening as an arch in it. Its inner edge is the first ring of the tunnel, its outer edge lies
-    below the ground, so that it grows out of the mountain. */
-function addCaveMouth(surface, cave, atEnd, seed) {
-  const { points, floors } = withPortals(cave);
-  const [x, z, width, roof] = atEnd ? points.at(-1) : points[0];
-  const [nextX, nextZ] = atEnd ? points.at(-2) : points[1];
-  const floor = atEnd ? floors.at(-1) : floors[0];
-  const length = Math.hypot(nextX - x, nextZ - z);
-  const inX = (nextX - x) / length;             // the direction into the cave
-  const inZ = (nextZ - z) / length;
-  const sideX = atEnd ? inZ : -inZ;             // as the sides of the tunnel rings
-  const sideZ = atEnd ? -inX : inX;
-  const ARCH = 20;
-  const RINGS = 9;
-  const places = [];
-  // Smooth noise around the arch: neighbors differ only a little, so that no spikes stand out
-  const wobble = (angle, ring, number) => spaceNoise(Math.cos(angle) * 1.5 + number * 7,
-    ring * 0.45, Math.sin(angle) * 1.5, seed) - 0.5;
-  for (let ring = 0; ring <= RINGS; ring += 1) {
-    for (let k = 0; k <= ARCH; k += 1) {
-      const angle = Math.PI * (k / ARCH);
-      let side = -Math.cos(angle) * width;
-      let up = Math.sin(angle) * roof;
-      let back = 0;
-      if (ring > 0) {
-        // Farther out, the rock is wider, higher, rougher and leans back into the mountain
-        const out = 1 + ring * 0.4 + 0.35 * wobble(angle, ring, 1) * ring;
-        side = -Math.cos(angle) * (width * out + ring * 0.6);
-        up = Math.sin(angle) * (roof * out + ring * 0.4) - (1 - Math.sin(angle)) * ring * 0.3;
-        back = 0.22 * ring * ring + 2 * wobble(angle, ring, 2) * Math.min(ring, 3) - 0.5;
-      }
-      // Small bumps and edges in the rock
-      if (ring > 0) {
-        back += 1.6 * (spaceNoise(side * 0.45, up * 0.45, ring, seed + 5) - 0.5);
-      }
-      const px = x + sideX * side + inX * back;
-      const pz = z + sideZ * side + inZ * back;
-      let py = floor + up;
-      if (ring >= 1) {
-        // Nothing sticks out of the mountain: farther out it lies below the ground
-        py = Math.min(py, exactHeight(px, pz) + 1.2 - 0.6 * ring);
-      }
-      places.push(px, py, pz);
-    }
-  }
-  const corners = [];
-  for (let ring = 0; ring < RINGS; ring += 1) {
-    for (let k = 0; k < ARCH; k += 1) {
-      const a = ring * (ARCH + 1) + k;
-      const b = a + ARCH + 1;
-      corners.push(a, b, a + 1, a + 1, b, b + 1);
-    }
-  }
-  const shape = new THREE.BufferGeometry();
-  shape.setAttribute('position', new THREE.Float32BufferAttribute(places, 3));
-  shape.setIndex(corners);
-  const flat = shape.toNonIndexed();
-  flat.computeVertexNormals();
-  // Sandstone in the desert, dark rock at the volcano
-  const tint = new THREE.Color(1, 1, 1);
-  tint.lerp(new THREE.Color(1.25, 0.82, 0.6), desertShare(x, z));
-  tint.multiplyScalar(lerp(1, 0.55, smoothstep(VOLCANO.foot, VOLCANO.foot * 0.6,
-    Math.hypot(x - VOLCANO.x, z - VOLCANO.z))));
-  surface.addShape(flat, (px, py, pz, normal) => stoneColor(px * 0.35, py * 0.35, pz * 0.35,
-    normal, seed, 2, 0.5).multiply(tint), SOLID);
 }
 
 function buildCaves() {
@@ -675,28 +841,37 @@ function buildCaves() {
   for (const cave of CAVES) {
     group.add(new THREE.Mesh(buildCave(cave, random), material));
   }
-  // The rock faces around the openings
-  const surface = new Surface();
-  CAVES.forEach((cave, number) => {
-    addCaveMouth(surface, cave, false, 70 + number * 2);
-    if (cave.isOpenAtEnd) {
-      addCaveMouth(surface, cave, true, 71 + number * 2);
-    }
-  });
-  const mouths = new THREE.Mesh(surface.finish(), new THREE.MeshLambertMaterial({
-    vertexColors: true, flatShading: true, side: THREE.DoubleSide,
-  }));
-  mouths.name = 'cave mouths';
-  group.add(mouths);
   return group;
 }
 
 
 // ----- The sky -----
 
-/** A large ball around the camera, blue at the top and light at the horizon. In rain it is
-    grey, at night dark blue with the moon and stars, and lightning makes it flash. game.js sets
-    its uniforms for every picture. */
+/** White clouds that drift over the sky, as if they were painted on a flat ceiling high above.
+    The side toward the sun is brighter. In rain they cover the whole sky. */
+const CLOUD_SHADER = `
+  uniform sampler2D rockPicture;
+  uniform float drift;
+  float cloudAt(vec2 spot) {
+    return 0.6 * texture2D(rockPicture, spot).a + 0.27 * texture2D(rockPicture, spot * 2.7 + 0.3).a
+      + 0.13 * texture2D(rockPicture, spot * 7.3 + 0.7).a;
+  }
+  vec3 addClouds(vec3 color, vec3 way) {
+    vec2 spot = way.xz / (max(way.y, 0.0) + 0.16) * 0.085 + vec2(drift, drift * 0.3);
+    float thick = cloudAt(spot);
+    float towardSun = cloudAt(spot + normalize(sun.xz) * 0.016);
+    float cover = smoothstep(0.54 - 0.3 * grey, 0.7 - 0.2 * grey, thick)
+      * smoothstep(0.015, 0.16, way.y);
+    float light = clamp(0.86 + 1.5 * (thick - towardSun) - 0.5 * max(thick - 0.62, 0.0), 0.0, 1.0);
+    vec3 cloud = mix(vec3(0.7, 0.78, 0.9), vec3(1.0), light);
+    cloud = mix(cloud, horizon * (0.75 + 0.35 * light), grey);
+    cloud *= mix(vec3(1.0), vec3(0.06, 0.08, 0.15), night);
+    return mix(color, cloud, 0.93 * cover);
+  }`;
+
+/** A large ball around the camera, blue at the top and light at the horizon, with clouds. In rain
+    it is grey, at night dark blue with the moon and stars, and lightning makes it flash. game.js
+    sets its uniforms for every picture. */
 function buildSky(fog) {
   const shape = new THREE.SphereGeometry(4000, 32, 16);
   const material = new THREE.ShaderMaterial({
@@ -709,6 +884,8 @@ function buildSky(fog) {
       grey: { value: 0 },
       flash: { value: 0 },
       night: { value: 0 },
+      drift: { value: 0 },
+      rockPicture: { value: ROCK_PICTURE },
     },
     vertexShader: `
       varying vec3 direction;
@@ -726,6 +903,7 @@ function buildSky(fog) {
       uniform float flash;
       uniform float night;
       varying vec3 direction;
+      ${CLOUD_SHADER}
       float starHash(vec3 place) {
         vec3 q = fract(place * 0.1031);
         q += dot(q, q.yzx + 33.33);
@@ -746,6 +924,7 @@ function buildSky(fog) {
           + vec3(0.1, 0.12, 0.18) * pow(toMoon, 30.0));
         float star = step(0.9993, starHash(floor(direction * 600.0)));
         color += night * clear * star * smoothstep(0.0, 0.2, direction.y) * vec3(0.85);
+        color = addClouds(color, normalize(direction));
         color += flash * vec3(0.55, 0.58, 0.7);
         gl_FragColor = vec4(color, 1.0);
       }`,

@@ -18,28 +18,105 @@ const LUMP_LIFE = 75;                 // seconds until it has sunk into the grou
 
 const volcanoRandom = createRandom(555);
 
-/** Lava lumps glow by themselves: the hotter, the brighter and more orange. */
+/** Lava lumps glow by themselves: the hotter, the brighter and more orange. Their cracks glow
+    longest. */
 function makeLumpMaterial() {
-  const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true });
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.rockPicture = { value: ROCK_PICTURE };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float heat;\nvarying float glow;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nglow = heat;');
+      .replace('#include <common>', `#include <common>
+        attribute float heat;
+        varying float glow;
+        varying vec3 lumpSpot;
+        varying vec3 lumpFacing;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        glow = heat;
+        lumpSpot = position;
+        lumpFacing = normal;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float glow;')
+      .replace('#include <common>', `#include <common>
+        varying float glow;
+        varying vec3 lumpSpot;
+        varying vec3 lumpFacing;
+        ${ROCK_SHADER}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += vec3(1.0, 0.38, 0.06) * glow * glow * 2.2
-          + vec3(1.0, 0.85, 0.4) * max(glow - 0.7, 0.0) * 2.0;`);
+        float high = rockRelief(lumpSpot * 0.45, normalize(lumpFacing)).w;
+        diffuseColor.rgb *= 0.5 + high;
+        float heatHere = clamp(glow * 1.5 - 0.9 * high * (1.0 - glow * 0.6), 0.0, 1.0);
+        totalEmissiveRadiance += vec3(1.0, 0.2, 0.02) * heatHere * 1.6
+          + vec3(1.0, 0.75, 0.3) * max(heatHere - 0.55, 0.0) * 2.2;`);
   };
   return material;
 }
 
 /** A rough lump of dark rock, about radius 1. */
 function buildLumpShape() {
-  const shape = bendStone(new THREE.IcosahedronGeometry(1, 1), 61, 0.45, [1, 0.8, 1], -0.55);
   const surface = new Surface();
-  surface.addShape(shape, (x, y, z, normal) => stoneColor(x, y, z, normal, 61)
-    .multiplyScalar(0.45), SOLID);
+  addStone(surface, { place: [0, 0, 0], size: [1, 0.8, 1], detail: 2, rough: 0.6, seed: 61,
+    color: '#5b5350', lowest: -1 });
+  return surface.finish();
+}
+
+/** A puff of smoke, about radius 1: a ball of many round humps, like the head of a cauliflower. */
+function buildPuffShape() {
+  const surface = new Surface();
+  const humps = [];
+  for (let k = 0; k < 13; k += 1) {
+    // Spread evenly over the ball, each a little larger or smaller
+    const up = 1 - (2 * k + 1) / 13;
+    const out = Math.sqrt(1 - up * up);
+    humps.push({ x: Math.cos(k * 2.4) * out * 0.6, y: up * 0.6, z: Math.sin(k * 2.4) * out * 0.6,
+      radius: 0.38 + 0.2 * hash(k, 0, 23) });
+  }
+  const { points, corners } = BALLS[3];
+  const numbers = points.map(([x, y, z]) => {
+    // How far out the outermost hump reaches in this direction
+    let reach = 0.5;
+    let best = { x: 0, y: 0, z: 0 };
+    for (const hump of humps) {
+      const along = x * hump.x + y * hump.y + z * hump.z;
+      const aside = hump.x ** 2 + hump.y ** 2 + hump.z ** 2 - along ** 2;
+      if (aside < hump.radius ** 2 && along + Math.sqrt(hump.radius ** 2 - aside) > reach) {
+        reach = along + Math.sqrt(hump.radius ** 2 - aside);
+        best = hump;
+      }
+    }
+    const place = [x * reach, y * reach, z * reach];
+    const normal = new THREE.Vector3(place[0] - best.x, place[1] - best.y, place[2] - best.z)
+      .normalize();
+    // Darker between the humps and below
+    const shade = lerp(0.62, 1.06, smoothstep(0.7, 1.05, reach)) * lerp(0.8, 1, (y + 1) / 2);
+    return surface.addPoint(place, normal.toArray(), new THREE.Color(shade, shade, shade), SOLID);
+  });
+  for (let k = 0; k < corners.length; k += 3) {
+    surface.addTriangle(numbers[corners[k]], numbers[corners[k + 1]], numbers[corners[k + 2]]);
+  }
+  return surface.finish();
+}
+
+/** A tongue of fire, about 1 wide and 3 high: bright at the bottom, red at its tip. */
+function buildFlameShape() {
+  const surface = new Surface();
+  const rings = [];
+  for (const [up, wide, green, blue] of [[-0.8, 0.1, 1, 1], [-0.5, 0.75, 1, 1], [0, 1, 0.95, 0.8],
+    [0.6, 0.78, 0.7, 0.3], [1.3, 0.42, 0.45, 0.1], [2.2, 0.02, 0.25, 0.05]]) {
+    const ring = [];
+    for (let side = 0; side < 9; side += 1) {
+      const angle = (side / 9) * Math.PI * 2 + up * 0.7;               // twisted
+      const out = wide * (0.85 + 0.3 * hash(side, 1, 3));
+      ring.push(surface.addPoint([Math.cos(angle) * out + 0.12 * Math.sin(up * 2.5), up,
+        Math.sin(angle) * out], UP, new THREE.Color(1, green, blue), SOLID));
+    }
+    rings.push(ring);
+  }
+  for (let row = 0; row < rings.length - 1; row += 1) {
+    for (let side = 0; side < 9; side += 1) {
+      const next = (side + 1) % 9;
+      surface.addSquare(rings[row][side], rings[row + 1][side], rings[row + 1][next],
+        rings[row][next]);
+    }
+  }
   return surface.finish();
 }
 
@@ -51,15 +128,13 @@ function buildVolcano() {
     new Float32Array(MAX_LUMPS), 1));
   lumps.frustumCulled = false;
   lumps.count = 0;
-  const puffShape = new THREE.IcosahedronGeometry(1, 1);
-  const puffs = new THREE.InstancedMesh(puffShape, new THREE.MeshLambertMaterial({
-    flatShading: true }), MAX_PUFFS);
+  const puffs = new THREE.InstancedMesh(buildPuffShape(), new THREE.MeshLambertMaterial({
+    vertexColors: true }), MAX_PUFFS);
   puffs.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PUFFS * 3), 3);
   puffs.frustumCulled = false;
   puffs.count = 0;
   // Glowing fire above the crater during an eruption
-  const flames = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0),
-    new THREE.MeshBasicMaterial(), MAX_FLAMES);
+  const flames = new THREE.InstancedMesh(buildFlameShape(), GLOW_MATERIAL, MAX_FLAMES);
   flames.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_FLAMES * 3), 3);
   flames.frustumCulled = false;
   flames.count = 0;
@@ -77,12 +152,16 @@ function craterTop() {
   return { x: VOLCANO.x, y: VOLCANO.rim + 8, z: VOLCANO.z };
 }
 
-/** A new puff of ash or steam. dark: 0 white steam, 1 black ash. */
-function addPuff(data, x, y, z, rise, size, grows, life, dark) {
+const FIRE_GLOW = new THREE.Color('#ff7a2a');
+
+/** A new puff of ash or steam. dark: 0 white steam, 1 black ash. isAsh: in the column above the
+    crater, where the fire lights it. */
+function addPuff(data, x, y, z, rise, size, grows, life, dark, isAsh = false) {
   if (data.puffList.length >= MAX_PUFFS) {
     data.puffList.shift();
   }
-  data.puffList.push({ x, y, z, rise, size, grows, life, age: 0, dark,
+  data.puffList.push({ x, y, z, rise, size, grows, life, age: 0, dark, isAsh,
+    turn: volcanoRandom() * 6,
     driftX: (volcanoRandom() - 0.5) * 3, driftZ: (volcanoRandom() - 0.5) * 3 });
 }
 
@@ -171,7 +250,8 @@ function addFlame(data) {
   data.flameList.push({
     x: top.x + (volcanoRandom() - 0.5) * 50, y: VOLCANO.rim - 30,
     z: top.z + (volcanoRandom() - 0.5) * 50, rise: 55 + volcanoRandom() * 40,
-    size: 8 + volcanoRandom() * 9, age: 0, life: 3 + volcanoRandom() * 1.5,
+    size: 8 + volcanoRandom() * 9, turn: volcanoRandom() * 6, age: 0,
+    life: 3 + volcanoRandom() * 1.5,
   });
 }
 
@@ -188,7 +268,7 @@ function moveFlames(data, seconds) {
     const part = flame.age / flame.life;
     placeSpot.set(flame.x, flame.y, flame.z);
     placeSize.setScalar(flame.size * (1 - part * 0.7));
-    placeTurn.setFromAxisAngle(UP_AXIS, i + flame.age);
+    placeTurn.setFromAxisAngle(UP_AXIS, flame.turn + flame.age);
     flames.setMatrixAt(i, placeMatrix.compose(placeSpot, placeTurn, placeSize));
     flames.setColorAt(i, placeColor.setRGB(1, lerp(0.85, 0.25, part), lerp(0.3, 0.05, part)));
   });
@@ -241,10 +321,14 @@ function showVolcano(data) {
       * smoothstep(0, 0.6, puff.age);
     placeSpot.set(puff.x, puff.y, puff.z);
     placeSize.set(puff.size, puff.size * 0.85, puff.size).multiplyScalar(Math.max(0.01, shrink));
-    placeTurn.setFromAxisAngle(UP_AXIS, i * 1.7);
+    placeTurn.setFromAxisAngle(UP_AXIS, puff.turn);
     puffs.setMatrixAt(i, placeMatrix.compose(placeSpot, placeTurn, placeSize));
-    const grey = lerp(0.95, 0.2, puff.dark);
-    puffs.setColorAt(i, placeColor.setRGB(grey, grey * 0.97, grey * 0.95, THREE.SRGBColorSpace));
+    const grey = lerp(1, 0.36, puff.dark);
+    placeColor.setRGB(grey, grey * 0.97, grey * 0.95, THREE.SRGBColorSpace);
+    if (puff.isAsh) {
+      placeColor.lerp(FIRE_GLOW, 0.75 * smoothstep(5, 0, puff.age));   // the fire below lights it
+    }
+    puffs.setColorAt(i, placeColor);
   });
   puffs.count = data.puffList.length;
   puffs.instanceMatrix.needsUpdate = true;
@@ -274,7 +358,7 @@ function moveVolcano(group, seconds, time) {
     if (volcanoRandom() < seconds * 11) {
       addPuff(data, top.x + (volcanoRandom() - 0.5) * 40, top.y - 15,
         top.z + (volcanoRandom() - 0.5) * 40, 32 + volcanoRandom() * 18,
-        14 + volcanoRandom() * 10, 6, 18 + volcanoRandom() * 6, 0.8 + 0.2 * volcanoRandom());
+        14 + volcanoRandom() * 10, 6, 18 + volcanoRandom() * 6, 0.8 + 0.2 * volcanoRandom(), true);
     }
     if (volcanoRandom() < seconds * 14) {
       addFlame(data);

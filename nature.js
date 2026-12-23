@@ -4,7 +4,7 @@
  * from plants.js or stones.js. Farther away it has a simple one, grouped into squares of the
  * island, so that the graphics card can skip the squares outside of the picture. Small things like
  * grass, flowers and mushrooms are only put near the camera, anew whenever it has moved a few
- * meters; the same place always gets the same plants. In the crater: lava. In the sky: clouds.
+ * meters; the same place always gets the same plants. In the crater is lava.
  */
 'use strict';
 
@@ -97,9 +97,20 @@ function chooseKind(x, z, height, chance) {
   ], chance);
 }
 
+/** How far a large rock is sunk into a slope: half as deep as the ground falls beside it, so that
+    its lower side does not hang in the air. */
+function sinkIntoSlope(x, z, height, size) {
+  let lowest = height;
+  for (let k = 0; k < 8; k += 1) {
+    const angle = (k / 8) * Math.PI * 2;
+    lowest = Math.min(lowest, groundHeight(x + Math.cos(angle) * size, z + Math.sin(angle) * size));
+  }
+  return 0.5 * (height - lowest);
+}
+
 /** A thing of a kind at a place. grow and stretch: random numbers for its size and shape. */
 function makeThing(kind, x, z, height, grow, stretch, turn, shade) {
-  const thing = { kind, x, y: height, z, turn, size: [1, 1, 1], shade, tint: null };
+  const thing = { kind, x, y: height, z, turn, lean: 0, size: [1, 1, 1], shade, tint: null };
   const tallness = 1 - 0.35 * smoothstep(60, 220, height);      // smaller high up
   if (kind === 'spruce' || kind === 'snowSpruce') {
     const tall = lerp(8, 14, grow) * tallness;
@@ -127,26 +138,27 @@ function makeThing(kind, x, z, height, grow, stretch, turn, shade) {
   } else if (kind === 'boulder' || kind === 'lavaRock' || kind === 'sandstone') {
     const size = lerp(0.5, 1.7, grow * grow);
     thing.size = [size * lerp(0.9, 1.4, stretch), size * lerp(0.7, 1.1, grow), size];
-    thing.y -= 0.1;
+    thing.y -= 0.1 + sinkIntoSlope(x, z, height, 0.8 * size);
+    thing.lean = 0.9 * (stretch - 0.5);
   } else if (kind === 'crag' || kind === 'sandstoneCrag') {
     // A large rock that sticks out of a steep slope
     const size = lerp(2, 5, grow);
     thing.size = [size * lerp(0.8, 1.3, stretch), size * lerp(0.9, 1.4, grow), size];
-    thing.y -= 0.3 * size;
+    thing.y -= 0.3 * size + sinkIntoSlope(x, z, height, size);
   } else {
     // Rock walls, also on the slopes of the volcano and in the sea
     const size = lerp(2, 5.5, grow);
     thing.size = [size * lerp(0.8, 1.3, stretch), size * lerp(1, 1.5, grow), size];
-    thing.y -= 0.5;
+    thing.y -= 0.25 * size + sinkIntoSlope(x, z, height, size);
   }
   return thing;
 }
 
-/** Colors that some kinds get on top of their own: [red, green, blue], multiplied. */
-const TINTS = {
-  lavaRock: [0.5, 0.48, 0.48], lavaCliff: [0.55, 0.5, 0.5], seaCliff: [0.95, 0.92, 0.88],
-  sandstone: [1.25, 0.82, 0.6], sandstoneCrag: [1.25, 0.82, 0.6], desertBush: [0.95, 0.85, 0.5],
-};
+/** Crowds of stones: they get the color of the rock where they are. */
+const STONE_CROWDS = ['boulder', 'cliff', 'crag'];
+
+/** Bushes in the desert are drier: [red, green, blue], multiplied with their own color. */
+const DRY_BUSH = [0.95, 0.85, 0.5];
 
 /** Into which crowd a kind goes: rocks of the volcano are boulders with another color, and so
     on. */
@@ -181,8 +193,13 @@ function findPlaces() {
         continue;
       }
       const thing = makeThing(kind, x, z, height, grow, stretch, turn, shade);
-      thing.tint = TINTS[kind] ?? null;
-      places[CROWD_OF[kind] ?? kind].push(thing);
+      const crowd = CROWD_OF[kind] ?? kind;
+      if (STONE_CROWDS.includes(crowd)) {
+        thing.tint = rockColorAt(x, z, height, placeColor).toArray();
+      } else if (kind === 'desertBush') {
+        thing.tint = DRY_BUSH;
+      }
+      places[crowd].push(thing);
     }
   }
   places.boulder.push(...findEntranceRocks());
@@ -199,7 +216,7 @@ function findEntranceRocks() {
     if (cave.isOpenAtEnd) {
       openings.push([cave.points.at(-1), cave.points.at(-2), cave.floors.at(-1)]);
     }
-    for (const [[x, z, width], [nextX, nextZ]] of openings) {
+    for (const [[x, z, width, roof], [nextX, nextZ], floor] of openings) {
       const length = Math.hypot(nextX - x, nextZ - z);
       const inX = (nextX - x) / length;           // the direction into the cave
       const inZ = (nextZ - z) / length;
@@ -214,9 +231,26 @@ function findEntranceRocks() {
         const rockSize = size * (0.85 + 0.3 * random());
         things.push({
           x: rockX, z: rockZ, y: groundHeight(rockX, rockZ) - 0.15 * rockSize,
-          turn: random() * 6, size: [1.3 * rockSize, rockSize, 1.05 * rockSize],
-          shade: 0.7 + random() * 0.2, tint: null,
+          turn: random() * 6, lean: 0.4 * (random() - 0.5),
+          size: [1.3 * rockSize, rockSize, 1.05 * rockSize],
+          shade: 0.8 + random() * 0.2, tint: rockColorAt(x, z, floor, placeColor).toArray(),
         });
+      }
+      // Rocks around the opening like an arch, in two rows. One walks through below them
+      for (const [count, out, before, size] of [[9, 0.9, PORTAL - 1.3, 1.5],
+        [8, 2.7, PORTAL - 3.4, 2.1]]) {
+        for (let k = 0; k < count; k += 1) {
+          const angle = Math.PI * ((k + 0.5) / count);
+          const side = -Math.cos(angle) * (width + out);
+          const rockSize = size * (0.85 + 0.3 * random());
+          things.push({
+            x: x - inZ * side - inX * before, z: z + inX * side - inZ * before,
+            y: floor + Math.sin(angle) * (roof + out) - 0.3 * rockSize,
+            turn: Math.atan2(inX, inZ) + 0.8 * (random() - 0.5), lean: 1.2 * (random() - 0.5),
+            size: [rockSize, 0.95 * rockSize, 1.5 * rockSize], shade: 0.85 + random() * 0.25,
+            tint: rockColorAt(x, z, floor, placeColor).toArray(), isOverhead: true,
+          });
+        }
       }
     }
   }
@@ -250,11 +284,14 @@ function obstacleSize(crowd, thing) {
   return [1.05 * Math.max(wide, deep), 2.6 * tall];
 }
 
-/** All trees, cacti, stones and rocks become obstacles. */
+/** All trees, cacti, stones and rocks become obstacles, but not the arches of the caves. */
 function makeObstacles(places) {
   const list = [];
   for (const [crowd, things] of Object.entries(places)) {
     for (const thing of things) {
+      if (thing.isOverhead === true) {
+        continue;
+      }
       const [radius, height] = obstacleSize(crowd, thing);
       list.push({ x: thing.x, z: thing.z, radius, top: thing.y + height });
     }
@@ -266,17 +303,20 @@ function makeObstacles(places) {
 // ----- Near and far -----
 
 const NEAR_STEP = 8;          // after the camera has moved so far, near and far are sorted anew
+const WORK_SHARE = 0.1;       // this share of the time between two pictures is used for it
+const ROWS_AT_ONCE = 6;       // so many rows of small plants are planted in one go
 
 const placeMatrix = new THREE.Matrix4();
 const placeTurn = new THREE.Quaternion();
 const placeSpot = new THREE.Vector3();
 const placeSize = new THREE.Vector3();
 const placeColor = new THREE.Color();
+const placeAngles = new THREE.Euler(0, 0, 0, 'YXZ');
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 
 /** The numbers for the graphics card: place, turn and size, 16 numbers per thing. */
 function matrixOf(thing) {
-  placeTurn.setFromAxisAngle(UP_AXIS, thing.turn);
+  placeTurn.setFromEuler(placeAngles.set(0, thing.turn, thing.lean ?? 0));
   placeSpot.set(thing.x, thing.y, thing.z);
   placeSize.set(...thing.size);
   return placeMatrix.compose(placeSpot, placeTurn, placeSize);
@@ -290,10 +330,12 @@ function makeCopies(shape, material, count) {
 }
 
 /** Things of one kind. Near the camera they are drawn with the detailed shape near, farther away
-    with the simple shape far, in squares x squares parts of the island. near can be null. Parts
-    farther away than reach are not drawn at all. */
-function makeCrowd(group, things, near, far, { nearDistance, squares, reach = Infinity, colorOf }) {
-  const crowd = { things, nearDistance, reach, parts: [], nearCopies: null };
+    with the simple shape far, in squares x squares parts of the island, and in the distance with
+    the shape distant, if there is one. near can be null. Parts farther away than reach are not
+    drawn at all. */
+function makeCrowd(group, things, [near, far, distant = far],
+  { name, nearDistance, squares, reach = Infinity, colorOf }) {
+  const crowd = { name, things, nearDistance, reach, parts: [], nearCopies: null, far, distant };
   crowd.matrices = new Float32Array(things.length * 16);
   crowd.colors = new Float32Array(things.length * 3);
   things.forEach((thing, i) => {
@@ -419,8 +461,8 @@ function thinPart(crowd, part, share) {
   part.copies.instanceColor.needsUpdate = true;
 }
 
-/** Far parts are only drawn if they have things and are not too far away, and far ones are
-    thinned out. */
+/** Far parts are only drawn if they have things and are not too far away. In the distance they
+    are thinned out and get the simplest shape. */
 function showFarParts(crowd, place) {
   for (const part of crowd.parts) {
     const { copies } = part;
@@ -430,6 +472,7 @@ function showFarParts(crowd, place) {
     if (part.isAllFar && share !== part.share) {
       thinPart(crowd, part, share);
     }
+    copies.geometry = share < 1 ? crowd.distant.shape : crowd.far.shape;
     copies.visible = copies.count > 0 && distance < crowd.reach;
   }
 }
@@ -441,7 +484,7 @@ function showFarParts(crowd, place) {
     computed when it is first needed. The shares go from 0 to 255. */
 const GROUND_SHARES = ['grass', 'forest', 'jungle', 'desert', 'beach', 'rocky', 'steep', 'alpine'];
 const groundInfo = { isKnown: new Uint8Array(GRID_COUNT * GRID_COUNT),
-  colors: new Uint8Array(GRID_COUNT * GRID_COUNT * 3) };
+  rockColors: new Uint8Array(GRID_COUNT * GRID_COUNT * 3) };
 for (const name of GROUND_SHARES) {
   groundInfo[name] = new Uint8Array(GRID_COUNT * GRID_COUNT);
 }
@@ -484,10 +527,12 @@ function learnCorner(column, row) {
   for (const name of GROUND_SHARES) {
     groundInfo[name][index] = Math.round(255 * clamp(shares[name], 0, 1));
   }
-  groundColor(x, z, height, steep, placeColor);
-  groundInfo.colors[index * 3] = Math.round(255 * clamp(placeColor.r, 0, 1));
-  groundInfo.colors[index * 3 + 1] = Math.round(255 * clamp(placeColor.g, 0, 1));
-  groundInfo.colors[index * 3 + 2] = Math.round(255 * clamp(placeColor.b, 0, 1));
+  if (shares.rocky > 0 || shares.alpine > 0 || shares.beach > 0) {
+    rockColorAt(x, z, height, placeColor);
+    groundInfo.rockColors[index * 3] = Math.round(255 * clamp(placeColor.r, 0, 1));
+    groundInfo.rockColors[index * 3 + 1] = Math.round(255 * clamp(placeColor.g, 0, 1));
+    groundInfo.rockColors[index * 3 + 2] = Math.round(255 * clamp(placeColor.b, 0, 1));
+  }
   groundInfo.isKnown[index] = 1;
 }
 
@@ -507,21 +552,29 @@ function describeGround(x, z, ground) {
     ground[name] = 0;
   }
   ground.color.setRGB(0, 0, 0);
+  ground.rockColor.setRGB(0, 0, 0);
   for (const [cornerColumn, cornerRow, weight] of corners) {
     learnCorner(cornerColumn, cornerRow);
     const index = cornerRow * GRID_COUNT + cornerColumn;
     for (const name of GROUND_SHARES) {
       ground[name] += (groundInfo[name][index] / 255) * weight;
     }
-    ground.color.r += (groundInfo.colors[index * 3] / 255) * weight;
-    ground.color.g += (groundInfo.colors[index * 3 + 1] / 255) * weight;
-    ground.color.b += (groundInfo.colors[index * 3 + 2] / 255) * weight;
+    ground.color.r += (groundPaint.paint[index * 4] / 255) ** 2 * weight;
+    ground.color.g += (groundPaint.paint[index * 4 + 1] / 255) ** 2 * weight;
+    ground.color.b += (groundPaint.paint[index * 4 + 2] / 255) ** 2 * weight;
+    ground.rockColor.r += (groundInfo.rockColors[index * 3] / 255) * weight;
+    ground.rockColor.g += (groundInfo.rockColors[index * 3 + 1] / 255) * weight;
+    ground.rockColor.b += (groundInfo.rockColors[index * 3 + 2] / 255) * weight;
   }
   ground.height = surfaceHeight(x, z);
   return ground;
 }
 
 const keepShade = (ground, random, color) => color.setScalar(0.85 + 0.3 * random);
+
+/** Small stones have the color of the rock around them. */
+const likeRock = (ground, random, color) => color.copy(ground.rockColor)
+  .multiplyScalar(0.8 + 0.5 * random);
 
 const DRY_GRASS = new THREE.Color('#d9c27a');
 
@@ -569,12 +622,12 @@ const COVER_KINDS = [
     grows: (ground) => 0.25 * smoothstep(0.45, 0.8, ground.forest) * ground.grass,
   },
   {
-    name: 'stumps', build: buildStump, material: FIGURE_MATERIAL, cell: 13, radius: 60,
+    name: 'stumps', build: buildStump, material: WOOD_MATERIAL, cell: 13, radius: 60,
     size: [0.8, 1.3], colorOf: keepShade,
     grows: (ground) => 0.3 * smoothstep(0.35, 0.7, ground.forest) * ground.grass,
   },
   {
-    name: 'logs', build: buildLog, material: FIGURE_MATERIAL, cell: 16, radius: 60,
+    name: 'logs', build: buildLog, material: WOOD_MATERIAL, cell: 16, radius: 60,
     size: [0.8, 1.2], colorOf: keepShade,
     grows: (ground) => 0.3 * (smoothstep(0.4, 0.8, ground.forest) + 0.6 * ground.jungle)
       * ground.grass * smoothstep(0.15, 0.06, ground.steep),
@@ -586,13 +639,13 @@ const COVER_KINDS = [
   },
   {
     name: 'scree', build: buildScree, material: STONE_MATERIAL, cell: 5, radius: 60,
-    size: [0.7, 1.5], colorOf: keepShade,
+    size: [0.7, 1.5], colorOf: likeRock,
     grows: (ground) => 0.45 * ground.rocky * smoothstep(0.75, 0.6, ground.steep)
       + 0.3 * ground.alpine,
   },
   {
     name: 'pebbles', build: buildPebbles, material: STONE_MATERIAL, cell: 3, radius: 40,
-    size: [0.7, 1.6], colorOf: keepShade,
+    size: [0.7, 1.6], colorOf: likeRock,
     grows: (ground) => 0.2 * ground.beach + 0.3 * ground.rocky,
   },
   {
@@ -612,17 +665,28 @@ function makeCover(group, kind) {
   return cover;
 }
 
-const coverGround = { color: new THREE.Color() };
+const coverGround = { color: new THREE.Color(), rockColor: new THREE.Color() };
 
-/** Puts the small things of a kind around the camera at x, z. Every square of the size cell gets
-    its own random numbers from hash(), so the same place always gets the same plants. */
-function placeCover(cover, x, z) {
+/** The pieces of work for putting the small things of a kind around the camera at x, z: a few
+    rows of squares at a time, and at the end all of them are shown. */
+function coverWork(cover, x, z) {
+  const firstRow = Math.floor((z - cover.radius) / cover.cell);
+  const lastRow = Math.floor((z + cover.radius) / cover.cell);
+  const work = [() => { cover.count = 0; }];
+  for (let row = firstRow; row <= lastRow; row += ROWS_AT_ONCE) {
+    const end = Math.min(row + ROWS_AT_ONCE - 1, lastRow);
+    work.push(() => placeRows(cover, x, z, row, end));
+  }
+  work.push(() => showCover(cover));
+  return work;
+}
+
+/** Puts small things on some rows of squares around x, z. Every square of the size cell gets its
+    own random numbers from hash(), so the same place always gets the same plants. */
+function placeRows(cover, x, z, firstRow, lastRow) {
   const { copies, cell, radius, seed } = cover;
   const firstColumn = Math.floor((x - radius) / cell);
   const lastColumn = Math.floor((x + radius) / cell);
-  const firstRow = Math.floor((z - radius) / cell);
-  const lastRow = Math.floor((z + radius) / cell);
-  let count = 0;
   for (let row = firstRow; row <= lastRow; row += 1) {
     for (let column = firstColumn; column <= lastColumn; column += 1) {
       const spotX = (column + hash(column, row, seed + 1)) * cell;
@@ -641,11 +705,16 @@ function placeCover(cover, x, z) {
       placeTurn.setFromAxisAngle(UP_AXIS, hash(column, row, seed + 4) * Math.PI * 2);
       placeSpot.set(spotX, ground.height - 0.04, spotZ);
       placeSize.setScalar(grow);
-      copies.setMatrixAt(count, placeMatrix.compose(placeSpot, placeTurn, placeSize));
-      copies.setColorAt(count, cover.colorOf(ground, hash(column, row, seed + 5), placeColor));
-      count += 1;
+      copies.setMatrixAt(cover.count, placeMatrix.compose(placeSpot, placeTurn, placeSize));
+      copies.setColorAt(cover.count, cover.colorOf(ground, hash(column, row, seed + 5),
+        placeColor));
+      cover.count += 1;
     }
   }
+}
+
+/** The new places of the small things go to the graphics card. */
+function showCover({ copies, count }) {
   copies.count = count;
   copies.visible = count > 0;
   copies.instanceMatrix.needsUpdate = true;
@@ -653,73 +722,86 @@ function placeCover(cover, x, z) {
 }
 
 
-// ----- Lava and clouds -----
+// ----- Lava -----
 
-/** Repeats the crayon strokes on a large shape, so that they are as fine as on small ones. */
-function finerStrokes(geometry, repeats) {
-  const uv = geometry.attributes.uv;
-  for (let i = 0; i < uv.count; i += 1) {
-    uv.setXY(i, uv.getX(i) * repeats * 0.4, uv.getY(i) * repeats * 0.4);
-  }
-  return geometry;
+/** Lava: dark plates of crust drift on the melt, between them it glows. At the edge of a pool,
+    where cooling goes from 0 to 1, it is cold. */
+function makeLavaMaterial() {
+  const material = new THREE.MeshBasicMaterial();
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.fireTime = fireTime;
+    shader.uniforms.rockPicture = { value: ROCK_PICTURE };
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', `attribute float cooling;
+        varying float lavaCooling;
+        varying vec2 lavaSpot;
+        void main() {
+          lavaCooling = cooling;
+          lavaSpot = position.xz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `uniform float fireTime;
+        uniform sampler2D rockPicture;
+        varying float lavaCooling;
+        varying vec2 lavaSpot;
+        void main() {`)
+      .replace('#include <color_fragment>', `
+        vec2 flow = vec2(texture2D(rockPicture, lavaSpot * 0.02 + fireTime * 0.004).a,
+          texture2D(rockPicture, lavaSpot * 0.02 - fireTime * 0.003 + 0.5).a);
+        vec4 crust = texture2D(rockPicture, lavaSpot * 0.055 + flow * 0.35);
+        vec4 fine = texture2D(rockPicture, lavaSpot * 0.17 + flow * 0.6);
+        float pulse = 0.5 + 0.5 * sin(fireTime * 0.9 + 12.0 * flow.x);
+        float heat = 1.25 - 1.0 * crust.b - 0.35 * fine.b + 0.35 * (flow.y - 0.4) + 0.12 * pulse;
+        heat -= 0.9 * smoothstep(0.55, 1.0, lavaCooling + 0.25 * (fine.a - 0.5));
+        vec3 lava = mix(vec3(0.035, 0.012, 0.01), vec3(0.5, 0.03, 0.005),
+          smoothstep(0.28, 0.5, heat));
+        lava = mix(lava, vec3(1.0, 0.25, 0.02), smoothstep(0.46, 0.68, heat));
+        lava = mix(lava, vec3(1.0, 0.72, 0.18), smoothstep(0.68, 0.98, heat));
+        diffuseColor.rgb = lava;`);
+  };
+  return material;
 }
 
-/** Pools of glowing lava on the floor of the crater. */
+/** Pools of glowing lava on the floor of the crater, each with a wavy edge. */
 function buildLava() {
+  const SIDES = 36;
+  const RINGS = [0, 0.55, 0.85, 1];
   const random = createRandom(13);
-  const shapes = new Shapes();
-  for (let k = 0; k < 5; k += 1) {
+  const places = [];
+  const cooling = [];
+  const corners = [];
+  for (let pool = 0; pool < 5; pool += 1) {
     const angle = random() * Math.PI * 2;
     const distance = 8 + random() * 45;
     const x = VOLCANO.x + distance * Math.cos(angle);
     const z = VOLCANO.z + distance * Math.sin(angle);
     const radius = 5 + random() * 8;
-    shapes.add(finerStrokes(new THREE.CircleGeometry(radius, 18), radius), '#ff7a1a',
-      [x, VOLCANO.floor + 0.08, z], [-Math.PI / 2, 0, 0], [1, 0.75 + random() * 0.5, 1]);
-    shapes.add(finerStrokes(new THREE.CircleGeometry(radius * 0.55, 14), radius), '#ffd34a',
-      [x, VOLCANO.floor + 0.12, z], [-Math.PI / 2, 0, 0]);
+    const long = 0.75 + random() * 0.5;
+    const first = places.length / 3;
+    for (const ring of RINGS) {
+      for (let side = 0; side < SIDES; side += 1) {
+        const around = (side / SIDES) * Math.PI * 2;
+        const wave = 0.85 + 0.5 * (spaceNoise(Math.cos(around) * 1.6 + 9, pool,
+          Math.sin(around) * 1.6 + 9, 14) - 0.35);
+        places.push(x + Math.cos(around) * radius * ring * wave, VOLCANO.floor + 0.1,
+          z + Math.sin(around) * radius * ring * wave * long);
+        cooling.push(ring);
+      }
+    }
+    for (let ring = 0; ring < RINGS.length - 1; ring += 1) {
+      for (let side = 0; side < SIDES; side += 1) {
+        const a = first + ring * SIDES + side;
+        const b = first + ring * SIDES + ((side + 1) % SIDES);
+        corners.push(a, b, a + SIDES, b, b + SIDES, a + SIDES);
+      }
+    }
   }
-  const lava = new THREE.Mesh(shapes.finish(), GLOW_MATERIAL);
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute('position', new THREE.Float32BufferAttribute(places, 3));
+  shape.setAttribute('cooling', new THREE.Float32BufferAttribute(cooling, 1));
+  shape.setIndex(corners);
+  const lava = new THREE.Mesh(shape, makeLavaMaterial());
   lava.name = 'lava';
   return lava;
-}
-
-/** White clouds high above the island: one shape of a few balls, stretched differently for every
-    cloud. They drift slowly with the wind, see driftClouds(). */
-function buildClouds() {
-  const random = createRandom(21);
-  const shapes = new Shapes();
-  for (let puff = 0; puff < 5; puff += 1) {
-    const size = 10 + random() * 12;
-    shapes.add(new THREE.IcosahedronGeometry(size, 1), '#ffffff',
-      [puff * 13 - 26, random() * 6, (random() - 0.5) * 14], [0, 0, 0], [1, 0.6, 0.9]);
-  }
-  const material = new THREE.MeshLambertMaterial({ color: '#ffffff', flatShading: true,
-    emissive: '#c8d8e8' });
-  const clouds = new THREE.InstancedMesh(shapes.finish(), material, 48);
-  clouds.name = 'clouds';
-  clouds.frustumCulled = false;
-  clouds.userData.places = [];
-  for (let k = 0; k < clouds.count; k += 1) {
-    clouds.userData.places.push({
-      x: (random() - 0.5) * 5000, y: 560 + random() * 160, z: (random() - 0.5) * 5000,
-      turn: random() * Math.PI * 2,
-      size: [0.7 + random() * 0.9, 0.7 + random() * 0.5, 0.7 + random() * 0.7],
-    });
-  }
-  driftClouds(clouds, 0);
-  return clouds;
-}
-
-function driftClouds(clouds, seconds) {
-  clouds.userData.places.forEach((cloud, i) => {
-    cloud.x += seconds * 3;
-    if (cloud.x > 2500) {
-      cloud.x -= 5000;
-    }
-    clouds.setMatrixAt(i, matrixOf(cloud));
-  });
-  clouds.instanceMatrix.needsUpdate = true;
 }
 
 
@@ -741,79 +823,75 @@ function buildNature() {
   group.name = 'nature';
   const places = findPlaces();
   makeObstacles(places);
-  const crystalColor = (thing, color) => color.copy(
-    CRYSTAL_COLORS[Math.floor(thing.shade * CRYSTAL_COLORS.length)]);
-  const crowd = (things, near, far, settings) => makeCrowd(group, things, near, far,
-    { colorOf: colorOfThing, ...settings });
+  const crystalColor = (thing, color) => color.copy(colorOfCrystal(thing));
+  const crowd = (name, shapes, settings) => makeCrowd(group, places[name], shapes,
+    { name, colorOf: colorOfThing, ...settings });
+  const asStone = (shape) => ({ shape, material: STONE_MATERIAL });
+  const treeShapes = (build, material) => [build(NEAR), build(FAR), build(DISTANT)]
+    .map((shape) => ({ shape, material }));
   const crowds = [
-    crowd(places.spruce, { shape: buildSpruce(), material: NEEDLE_MATERIAL },
+    crowd('spruce', [{ shape: buildSpruce(), material: NEEDLE_MATERIAL },
       { shape: buildFarSpruce(), material: SKIRT_MATERIAL },
-      { nearDistance: 95, squares: 6, reach: 1700 }),
-    crowd(places.snowSpruce, { shape: buildSpruce(0.8), material: NEEDLE_MATERIAL },
+      { shape: buildFarSpruce(0, 3, 5), material: SKIRT_MATERIAL }],
+    { nearDistance: 90, squares: 6, reach: 1700 }),
+    crowd('snowSpruce', [{ shape: buildSpruce(0.8), material: NEEDLE_MATERIAL },
       { shape: buildFarSpruce(0.8), material: SKIRT_MATERIAL },
-      { nearDistance: 95, squares: 4, reach: 1700 }),
-    crowd(places.leafTree, { shape: buildLeafTree(true), material: LEAF_MATERIAL },
-      { shape: buildLeafTree(false), material: LEAF_MATERIAL },
-      { nearDistance: 95, squares: 5, reach: 1500 }),
-    crowd(places.birch, { shape: buildBirch(true), material: LEAF_MATERIAL },
-      { shape: buildBirch(false), material: LEAF_MATERIAL },
-      { nearDistance: 85, squares: 4, reach: 1300 }),
-    crowd(places.jungleTree, { shape: buildJungleTree(true), material: LEAF_MATERIAL },
-      { shape: buildJungleTree(false), material: LEAF_MATERIAL },
-      { nearDistance: 110, squares: 4, reach: 1700 }),
-    crowd(places.palm, { shape: buildPalm(true), material: PALM_MATERIAL },
-      { shape: buildPalm(false), material: PALM_MATERIAL },
-      { nearDistance: 120, squares: 3, reach: 1500 }),
-    crowd(places.cactus, { shape: buildCactus(true), material: CACTUS_MATERIAL },
-      { shape: buildCactus(false), material: CACTUS_MATERIAL },
-      { nearDistance: 90, squares: 3, reach: 1000 }),
-    crowd(places.bush, { shape: buildBush(true), material: LEAF_MATERIAL },
-      { shape: buildBush(false), material: LEAF_MATERIAL },
-      { nearDistance: 70, squares: 5, reach: 450 }),
-    crowd(places.boulder, { shape: buildBoulder(2), material: STONE_MATERIAL },
-      { shape: buildBoulder(0), material: STONE_MATERIAL },
+      { shape: buildFarSpruce(0.8, 3, 5), material: SKIRT_MATERIAL }],
+    { nearDistance: 90, squares: 4, reach: 1700 }),
+    crowd('leafTree', treeShapes(buildLeafTree, LEAF_MATERIAL),
+      { nearDistance: 90, squares: 6, reach: 1500 }),
+    crowd('birch', treeShapes(buildBirch, BIRCH_MATERIAL),
+      { nearDistance: 85, squares: 5, reach: 1300 }),
+    crowd('jungleTree', treeShapes(buildJungleTree, JUNGLE_MATERIAL),
+      { nearDistance: 105, squares: 5, reach: 1700 }),
+    crowd('palm', treeShapes(buildPalm, PALM_MATERIAL),
+      { nearDistance: 100, squares: 4, reach: 1500 }),
+    crowd('cactus', treeShapes(buildCactus, CACTUS_MATERIAL),
+      { nearDistance: 80, squares: 3, reach: 1000 }),
+    crowd('bush', treeShapes(buildBush, LEAF_MATERIAL),
+      { nearDistance: 60, squares: 6, reach: 450 }),
+    crowd('boulder', [buildBoulder(true), buildBoulder(false)].map(asStone),
       { nearDistance: 80, squares: 6, reach: 700 }),
-    crowd(places.cliff, { shape: buildCliff(true), material: STONE_MATERIAL },
-      { shape: buildCliff(false), material: STONE_MATERIAL },
-      { nearDistance: 160, squares: 5, reach: 1800 }),
-    crowd(places.crag, { shape: buildCrag(true), material: STONE_MATERIAL },
-      { shape: buildCrag(false), material: STONE_MATERIAL },
-      { nearDistance: 180, squares: 4, reach: 2200 }),
-    makeCrowd(group, findCrystals(), null, { shape: buildCrystal(), material: GLOW_MATERIAL },
-      { squares: 4, reach: 200, colorOf: crystalColor }),
+    crowd('cliff', [buildCliff(true), buildCliff(false)].map(asStone),
+      { nearDistance: 150, squares: 5, reach: 1800 }),
+    crowd('crag', [buildCrag(true), buildCrag(false)].map(asStone),
+      { nearDistance: 160, squares: 4, reach: 2200 }),
+    makeCrowd(group, CRYSTALS, [null, { shape: buildCrystal(), material: GLOW_MATERIAL }],
+      { name: 'crystals', squares: 4, reach: 200, colorOf: crystalColor }),
   ];
   const covers = COVER_KINDS.map((kind) => makeCover(group, kind));
-  const clouds = buildClouds();
-  group.add(buildLava(), clouds);
+  group.add(buildLava());
   const counts = {};
   for (const [name, list] of Object.entries(places)) {
     counts[name] = list.length;
   }
-  group.userData = { crowds, covers, clouds, counts, places, sortedAt: null, work: [] };
+  group.userData = { crowds, covers, counts, places, sortedAt: null, work: [] };
   return group;
 }
 
-/** For every picture: the wind blows and the clouds drift. When the camera has moved a few
-    meters, the things near it are sorted anew and the small plants are put around it: one kind
-    per picture, so that no picture takes too long. At the start everything at once. */
+/** For every picture: the wind blows. When the camera has moved a few meters, the things near it
+    are sorted anew, the small plants are put around it, and the shadows are painted: a little of
+    it in every picture, so that none of them comes late. At the start everything at once. */
 function moveNature(group, seconds, place) {
   const data = group.userData;
   windTime.value += seconds;
-  driftClouds(data.clouds, seconds);
   const isFirst = data.sortedAt === null;
-  if (isFirst || Math.hypot(place.x - data.sortedAt.x, place.z - data.sortedAt.z) > NEAR_STEP) {
+  const way = isFirst ? Infinity : Math.hypot(place.x - data.sortedAt.x,
+    place.z - data.sortedAt.z);
+  // The work of the last time is finished first, but not if the camera is somewhere else by now
+  if ((way > NEAR_STEP && data.work.length === 0) || way > 5 * NEAR_STEP) {
     const { x, z } = place;
     data.work = [
       ...data.crowds.map((crowd) => () => sortCrowd(crowd, x, z)),
-      ...data.covers.map((cover) => () => placeCover(cover, x, z)),
+      ...data.covers.flatMap((cover) => coverWork(cover, x, z)),
+      ...shadeWork(data.crowds, x, z),
     ];
     data.sortedAt = { x, z };
   }
-  while (data.work.length > 0) {
+  const start = performance.now();
+  const longest = WORK_SHARE * seconds * 1000;
+  while (data.work.length > 0 && (isFirst || performance.now() - start <= longest)) {
     data.work.shift()();
-    if (!isFirst) {
-      break;
-    }
   }
   for (const crowd of data.crowds) {
     showFarParts(crowd, place);

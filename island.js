@@ -226,9 +226,12 @@ function landShare(x, z) {
 
 /** 1 in the middle of a region, 0 outside, with a wavy border. */
 function regionShare(region, x, z, seed) {
+  const toMiddle = Math.hypot(x - region.x, z - region.z);
+  if (toMiddle > region.radius * 1.2) {
+    return 0;                             // so far out the waves of the border do not reach
+  }
   const wave = 0.35 * region.radius * (fractalNoise(x * 0.004, z * 0.004, seed, 3) - 0.5);
-  const distance = Math.hypot(x - region.x, z - region.z) + wave;
-  return smoothstep(region.radius, region.radius * 0.55, distance);
+  return smoothstep(region.radius, region.radius * 0.55, toMiddle + wave);
 }
 
 const desertShare = (x, z) => regionShare(DESERT, x, z, 81);
@@ -277,6 +280,9 @@ function volcanoHeight(x, z) {
     highest in the middle of the range. */
 function mountainHeight(x, z) {
   const { distance, along } = nearSnowRange(x, z);
+  if (distance > 600) {
+    return 0;
+  }
   const wavy = distance + 150 * perlinNoise(x * 0.0024, z * 0.0024, 55);
   const mask = smoothstep(430, 20, wavy);
   if (mask === 0) {
@@ -345,6 +351,9 @@ function plateauHeight(x, z) {
 /** The natural ground, before lakes, the river, the field and the caves change it. */
 function naturalHeight(x, z) {
   const land = landShare(x, z);
+  if (land === 0 && Math.hypot(x - VOLCANO.x, z - VOLCANO.z) > VOLCANO.foot) {
+    return SEA_FLOOR;                     // far out in the sea
+  }
   const desert = desertShare(x, z);
   const jungle = jungleShare(x, z);
   let height = lerp(SEA_FLOOR, 3, land);
@@ -352,7 +361,9 @@ function naturalHeight(x, z) {
   height += land * 55 * smoothstep(500, -700, z) * (1 - desert);
   const hills = 0.5 + 0.5 * perlinFractal(x * 0.0035, z * 0.0035, 11, 5);
   height += land * 34 * hills * (1 - 0.7 * desert) * (1 - 0.65 * jungle);
-  height += land * desert * (duneHeight(x, z) + mesaHeight(x, z));
+  if (desert > 0) {
+    height += land * desert * (duneHeight(x, z) + mesaHeight(x, z));
+  }
   height += land * mountainHeight(x, z);
   height += land * plateauHeight(x, z);
 
@@ -382,23 +393,43 @@ function lakeShore(lake, around) {
   return lake.radius * (0.78 + 0.44 * wave);
 }
 
+/** How far a place is from the shore of a lake: negative in the lake. */
+function outsideOfLake(lake, x, z) {
+  const dx = x - lake.x;
+  const dz = z - lake.z;
+  return Math.hypot(dx, dz) - lakeShore(lake, Math.atan2(dz, dx));
+}
+
+/** How far a place is from the nearest shore of all lakes: negative in a lake. */
+function outsideOfLakes(x, z) {
+  return Math.min(...LAKES.map((lake) => outsideOfLake(lake, x, z)));
+}
+
+/** How much a lake shapes the land: 1 in the lake and at its shore, 0 from 90 m on. */
+function shareOfLake(outside) {
+  return smoothstep(90, 8, outside);
+}
+
+/** How high the ground is above the water at a shore. It rises evenly through the edge of the
+    water, so that the shoreline gets smooth. outside: meters from the edge, negative in the
+    water. */
+function shoreHeight(outside) {
+  return 0.25 * clamp(outside, -2, 3);
+}
+
 /** Makes the bowls of the lakes: deep in the middle, a flat shore, then the land around. */
 function shapeLakes(height, x, z) {
   for (const lake of LAKES) {
-    const dx = x - lake.x;
-    const dz = z - lake.z;
     const reach = lake.radius * 1.25 + 100;
-    if (Math.abs(dx) > reach || Math.abs(dz) > reach) {
+    if (Math.abs(x - lake.x) > reach || Math.abs(z - lake.z) > reach) {
       continue;
     }
-    const shore = lakeShore(lake, Math.atan2(dz, dx));
-    const distance = Math.hypot(dx, dz);
-    let wanted = lake.level + 0.5 + (distance - shore) * 0.06;
-    if (distance < shore) {
-      const inside = 1 - distance / shore;          // 0 at the shore, 1 in the middle
-      wanted = lake.level - 0.5 - lake.depth * smoothstep(0, 0.65, inside);
-    }
-    height = lerp(height, wanted, smoothstep(shore + 90, shore + 8, distance));
+    const outside = outsideOfLake(lake, x, z);
+    const toMiddle = Math.hypot(x - lake.x, z - lake.z);
+    const inside = -outside / (toMiddle - outside);          // 0 at the shore, 1 in the middle
+    const wanted = lake.level + shoreHeight(outside) + 0.06 * Math.max(outside - 3, 0)
+      - lake.depth * smoothstep(0, 0.65, inside);
+    height = lerp(height, wanted, shareOfLake(outside));
   }
   return height;
 }
@@ -418,59 +449,7 @@ function fillLakes() {
 }
 fillLakes();
 
-/** The lake in which a point of the river lies, or null. */
-function lakeOfRiver(x, z) {
-  for (const lake of LAKES) {
-    const dx = x - lake.x;
-    const dz = z - lake.z;
-    if (Math.hypot(dx, dz) < lakeShore(lake, Math.atan2(dz, dx)) - 4) {
-      return lake;
-    }
-  }
-  return null;
-}
-
-/** The height of the water at every point of the river: in a lake as high as the lake, else a
-    little below the land and never rising. Between two lakes, and from the last lake to the
-    sea, it falls at least evenly, so that it reaches the next lake without a step. */
-function fillRiver() {
-  const lengths = [0];
-  for (let i = 1; i < RIVER.length; i += 1) {
-    lengths.push(lengths[i - 1] + Math.hypot(RIVER[i][0] - RIVER[i - 1][0],
-      RIVER[i][1] - RIVER[i - 1][1]));
-  }
-  // Fixed heights: in the lakes, and 0 at the mouth, the second to last point
-  const anchors = [];
-  for (let i = 0; i < RIVER.length - 1; i += 1) {
-    const lake = lakeOfRiver(RIVER[i][0], RIVER[i][1]);
-    if (lake !== null) {
-      anchors.push({ i, level: lake.level });
-    }
-  }
-  anchors.push({ i: RIVER.length - 2, level: 0 }, { i: RIVER.length - 1, level: 0 });
-  let level = Infinity;
-  for (let i = 0; i < RIVER.length; i += 1) {
-    const [x, z] = RIVER[i];
-    const after = anchors.find((anchor) => anchor.i >= i);
-    const before = anchors.findLast((anchor) => anchor.i <= i);
-    let even = after.level;
-    if (before !== undefined && before.i !== after.i) {
-      const part = (lengths[i] - lengths[before.i]) / (lengths[after.i] - lengths[before.i]);
-      even = lerp(before.level, after.level, part);
-    }
-    const lake = lakeOfRiver(x, z);
-    if (lake !== null) {
-      level = lake.level;
-    } else {
-      level = Math.max(after.level, Math.min(level, naturalHeight(x, z) - 2.5, even));
-    }
-    RIVER[i][2] = level;
-  }
-}
-fillRiver();
-
-/** Rounds the bends of the river: every corner is cut off three times (Chaikin's way), the height
-    of the water with it. */
+/** Rounds the bends of the river: every corner is cut off three times (Chaikin's way). */
 function roundRiver() {
   for (let round = 0; round < 3; round += 1) {
     const rounder = [RIVER[0]];
@@ -486,8 +465,44 @@ function roundRiver() {
 }
 roundRiver();
 
-/** The river cells: which segments of the river are near which square of 64 m. */
-const RIVER_CELL = 64;
+const LAKE_MOUTH = 10;        // so near to a lake the river is as high as the lake
+const SEA_MOUTH = 100;        // the last meters of the river are as high as the sea
+
+/** The height of the water at every point of the river. In a lake it is as high as the lake.
+    From one lake to the next it flows a little below the land: over the wall of the high plain
+    and down the slope to the Großer See it is a waterfall. From the last lake on it falls evenly
+    to the sea. It never rises. */
+function fillRiver() {
+  const lakes = RIVER.map(([x, z]) =>
+    LAKES.find((lake) => outsideOfLake(lake, x, z) < LAKE_MOUTH));
+  const ways = [0];                       // how far it is along the river to every point
+  for (let i = 1; i < RIVER.length; i += 1) {
+    ways.push(ways[i - 1] + Math.hypot(RIVER[i][0] - RIVER[i - 1][0],
+      RIVER[i][1] - RIVER[i - 1][1]));
+  }
+  const last = lakes.findLastIndex((lake) => lake !== undefined);
+  const toSea = ways.at(-1) - SEA_MOUTH - ways[last];
+  let level = Infinity;
+  for (let i = 0; i < RIVER.length; i += 1) {
+    const [x, z] = RIVER[i];
+    if (lakes[i] !== undefined) {
+      level = lakes[i].level;
+    } else {
+      const land = naturalHeight(x, z);
+      level = Math.min(level, land - 2.5, shapeLakes(land, x, z) - 1.2);
+      if (i > last) {
+        level = Math.min(level, lerp(lakes[last].level, 0, (ways[i] - ways[last]) / toSea));
+      }
+      const nextLake = lakes.slice(i).find((lake) => lake !== undefined);
+      level = Math.max(level, nextLake === undefined ? 0 : nextLake.level);
+    }
+    RIVER[i][2] = level;
+  }
+}
+fillRiver();
+
+/** The river cells: which segments of the river can be near which square of 32 m. */
+const RIVER_CELL = 32;
 const RIVER_REACH = 80;       // the valley of the river is so wide on each side
 const riverIndex = new Map();
 for (let i = 0; i < RIVER.length - 1; i += 1) {
@@ -498,6 +513,12 @@ for (let i = 0; i < RIVER.length - 1; i += 1) {
     cellZ <= Math.floor((Math.max(az, bz) + reach) / RIVER_CELL); cellZ += 1) {
     for (let cellX = Math.floor((Math.min(ax, bx) - reach) / RIVER_CELL);
       cellX <= Math.floor((Math.max(ax, bx) + reach) / RIVER_CELL); cellX += 1) {
+      // From the middle of a square to its corners it is 0.71 times its side
+      const away = distanceToLine((cellX + 0.5) * RIVER_CELL, (cellZ + 0.5) * RIVER_CELL, ax, az,
+        bx, bz);
+      if (away > RIVER_REACH + 0.71 * RIVER_CELL) {
+        continue;
+      }
       const key = cellX * 1000 + cellZ;
       if (!riverIndex.has(key)) {
         riverIndex.set(key, []);
@@ -515,29 +536,35 @@ function riverAt(x, z) {
   if (segments === undefined) {
     return null;
   }
-  let best = null;
-  let bestDistance = Infinity;
-  for (const i of segments) {
-    const [ax, az] = RIVER[i];
-    const [bx, bz] = RIVER[i + 1];
-    const dx = bx - ax;
-    const dz = bz - az;
-    const lengthSquared = dx * dx + dz * dz;
-    const part = clamp(((x - ax) * dx + (z - az) * dz) / lengthSquared, 0, 1);
-    const distance = Math.hypot(x - ax - part * dx, z - az - part * dz);
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = { i, part, lengthSquared, dx, dz };
+  let i = -1;                             // the nearest segment
+  let least = Infinity;
+  for (const k of segments) {
+    const from = RIVER[k];
+    const to = RIVER[k + 1];
+    const wayX = to[0] - from[0];
+    const wayZ = to[1] - from[1];
+    const share = clamp(((x - from[0]) * wayX + (z - from[1]) * wayZ)
+      / (wayX * wayX + wayZ * wayZ), 0, 1);
+    const awayX = x - from[0] - share * wayX;
+    const awayZ = z - from[1] - share * wayZ;
+    const squared = awayX * awayX + awayZ * awayZ;
+    if (squared < least) {
+      least = squared;
+      i = k;
     }
   }
-  if (bestDistance > RIVER_REACH) {
+  const [ax, az] = RIVER[i];
+  const dx = RIVER[i + 1][0] - ax;
+  const dz = RIVER[i + 1][1] - az;
+  const part = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+  const distance = Math.hypot(x - ax - part * dx, z - az - part * dz);
+  if (distance > RIVER_REACH) {
     return null;
   }
-  const { i, part, lengthSquared, dx, dz } = best;
   const along = (i + part) / (RIVER.length - 1);
-  const length = Math.sqrt(lengthSquared);
+  const length = Math.sqrt(dx * dx + dz * dz);
   return {
-    distance: bestDistance,
+    distance,
     level: lerp(RIVER[i][2], RIVER[i + 1][2], part),
     width: lerp(12, 24, along),
     depth: lerp(2.2, 3.2, along),
@@ -547,30 +574,32 @@ function riverAt(x, z) {
   };
 }
 
-/** The ground of the river bed: deepest in the middle of the river. */
+/** The ground of the river bed and its shores: deepest in the middle of the river. */
 function riverBed(river) {
-  const across = river.distance / (river.width / 2);
-  return river.level - 0.45 - river.depth * Math.max(0, 1 - across * across);
+  const half = river.width / 2;
+  const across = river.distance / half;
+  return river.level + shoreHeight(river.distance - half)
+    - river.depth * Math.max(0, 1 - across * across);
 }
 
-/** The valley of the river: banks a little above the water, then the land around. */
-function shapeRiverValley(height, x, z) {
-  const river = riverAt(x, z);
+/** The valley of the river: banks a little above the water, then the land around. river: the
+    river near this place, see riverAt(), or null. Near a lake, the lake shapes the land. At the
+    coast the valley only goes down, or a wall of sand would close the mouth of the river. */
+function shapeRiverValley(height, river, x, z) {
   if (river === null) {
     return height;
   }
   const half = river.width / 2;
-  let wanted = river.level + 0.7 + (river.distance - half) * 0.12;
-  if (river.distance < half) {
-    wanted = riverBed(river);
-  }
-  return lerp(height, wanted, smoothstep(half + 70, half + 5, river.distance));
+  const bank = river.level + 0.7 + Math.max(river.distance - half, 0) * 0.12;
+  const wanted = lerp(Math.min(height, bank), bank, smoothstep(0.5, 3, height));
+  return lerp(height, wanted, smoothstep(half + 70, half + 5, river.distance)
+    * (1 - shareOfLake(outsideOfLakes(x, z))));
 }
 
-/** The river bed is cut again after the lakes, so that the water can flow in and out. */
-function cutRiverBed(height, x, z) {
-  const river = riverAt(x, z);
-  if (river === null || river.distance > river.width / 2) {
+/** The river cuts its bed into the land, also at the lakes, so that the water can flow in and
+    out. */
+function cutRiverBed(height, river) {
+  if (river === null || river.distance > river.width / 2 + 3) {
     return height;
   }
   return Math.min(height, riverBed(river));
@@ -604,15 +633,14 @@ function shapeShowcase(height, x, z) {
 
 // ----- Water everywhere -----
 
+const LAKE_EDGE = 6;          // the water of a lake ends so far behind its shore, below the land
+
 /** The lake whose water is at x, z, or null. */
 function lakeAt(x, z) {
   for (const lake of LAKES) {
-    const dx = x - lake.x;
-    const dz = z - lake.z;
-    if (Math.abs(dx) > lake.radius * 1.3 || Math.abs(dz) > lake.radius * 1.3) {
-      continue;
-    }
-    if (Math.hypot(dx, dz) < lakeShore(lake, Math.atan2(dz, dx)) + 6) {
+    const isNear = Math.abs(x - lake.x) < lake.radius * 1.3
+      && Math.abs(z - lake.z) < lake.radius * 1.3;
+    if (isNear && outsideOfLake(lake, x, z) < LAKE_EDGE) {
       return lake;
     }
   }
@@ -681,9 +709,10 @@ const PORTAL = 4;             // the tunnel reaches this far out of the rock, se
 
 /** The ground before the caves are dug: lakes, river and field included. */
 function landscapeHeight(x, z) {
-  let height = shapeRiverValley(naturalHeight(x, z), x, z);
-  height = shapeLakes(height, x, z);
-  height = cutRiverBed(height, x, z);
+  const river = riverAt(x, z);
+  let height = shapeLakes(naturalHeight(x, z), x, z);
+  height = shapeRiverValley(height, river, x, z);
+  height = cutRiverBed(height, river);
   return shapeShowcase(height, x, z);
 }
 
@@ -717,6 +746,7 @@ const isNearCave = (cave, x, z) => x > cave.box[0] && x < cave.box[1] && z > cav
   && z < cave.box[3];
 
 // Flat places in front of the cave entrances, so that one can walk in
+const DOOR_WAY = 7;           // meters from the entrance to the middle of its flat place
 const FLAT_PLACES = [];
 for (const cave of CAVES) {
   const openings = [[cave.points[0], cave.points[1], cave.floors[0]]];
@@ -725,7 +755,8 @@ for (const cave of CAVES) {
   }
   for (const [[x, z], [nextX, nextZ], floor] of openings) {
     const way = Math.hypot(nextX - x, nextZ - z);
-    FLAT_PLACES.push({ x: x - (7 * (nextX - x)) / way, z: z - (7 * (nextZ - z)) / way,
+    FLAT_PLACES.push({ x: x - (DOOR_WAY * (nextX - x)) / way,
+      z: z - (DOOR_WAY * (nextZ - z)) / way,
       radius: 8, height: floor, cave });
   }
 }
@@ -754,8 +785,14 @@ function rockOverEntrance(x, z, height) {
         continue;
       }
       const side = Math.hypot(x - ax - clamp(part, 0, 1) * dx, z - az - clamp(part, 0, 1) * dz);
-      const needed = lerp(cave.floors[i], cave.floors[i + 1], clamp(part, 0, 1)) + roof + 6;
-      const weight = smoothstep(0, 3, fromOpening) * smoothstep(width + 16, width + 5, side)
+      // A crag, highest above the tunnel, with an uneven outline
+      const wider = 14 * fractalNoise(x * 0.09, z * 0.09, 61, 2);
+      const higher = 7 * smoothstep(width + 14, 0, side)
+        + 16 * Math.max(0, fractalNoise(x * 0.1, z * 0.1, 62, 2) - 0.35);
+      const needed = lerp(cave.floors[i], cave.floors[i + 1], clamp(part, 0, 1)) + roof + 6
+        + higher;
+      const weight = smoothstep(0, 3, fromOpening)
+        * smoothstep(width + 16 + wider, width + 5 + wider, side)
         * smoothstep(ROCK_LENGTH + 10, ROCK_LENGTH, fromOpening);
       height = Math.max(height, lerp(height, needed, weight));
     }

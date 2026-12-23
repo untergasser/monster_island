@@ -18,6 +18,8 @@ const PET_FIGHT = 12;             // meters from her: monsters so near are fough
 const GUINEA_BACK = 120;          // seconds until a lost guinea pig is back, wild
 const SNATCH_PAUSE = [60, 120];   // seconds between two hunts of a Flugsaurier
 const SNATCH_REACH = 400;         // meters: so far it sees a guinea pig
+const CLAWS_BELOW = 0.92;         // meters: so far below it a guinea pig hangs in its claws ...
+const CLAWS_BEHIND = 0.36;        // ... and so far behind its middle
 
 const guineaRandom = createRandom(8383);
 
@@ -189,7 +191,8 @@ function followPlayer(creature, seconds, time) {
 function moveGuinea(creature, seconds, time) {
   if (creature.snatchedBy) {
     const hunter = creature.snatchedBy;
-    Object.assign(creature, { x: hunter.x, y: hunter.y - 1.4, z: hunter.z, speed: 0 });
+    const [x, y, z] = pointOf(hunter, 0, -CLAWS_BELOW, -CLAWS_BEHIND);
+    Object.assign(creature, { x, y, z, heading: hunter.heading, speed: 0 });
     return;
   }
   if (creature.heldBy) {
@@ -266,6 +269,9 @@ function movePterosaur(creature, seconds, time) {
       prey: null, carryLeft: 0 };
   }
   const hunt = creature.hunt;
+  // It leans into the curve while it circles
+  const lean = hunt.state === 'circling' ? 0.3 * creature.direction : 0;
+  creature.tilt = approach(creature.tilt ?? 0, lean, seconds * 0.5);
   if (hunt.state === 'circling') {
     flyAround(creature, seconds, time);
     if (time >= hunt.nextHunt) {
@@ -281,7 +287,7 @@ function movePterosaur(creature, seconds, time) {
       hunt.state = 'returning';
       return;
     }
-    if (swoopTo(creature, seconds, prey.x, prey.y + 1.4, prey.z, 20)) {
+    if (swoopTo(creature, seconds, prey.x, prey.y + CLAWS_BELOW, prey.z, 20)) {
       Object.assign(prey, { snatchedBy: creature, pet: false, heldBy: null });
       hunt.state = 'carrying';
       hunt.carryLeft = 8;

@@ -36,13 +36,20 @@ function isOnHerSide(creature) {
   return creature.pet === true || isTame;
 }
 
+/** Can a monster that bites or whips reach this creature? Not in the air and not in a cave, and
+    the Bossdrache is too strong. */
+function isInReach(other) {
+  return Math.abs(other.y - groundHeight(other.x, other.z)) < 0.5 && !other.kind.isBoss;
+}
+
 /** Can a monster attack this creature? Other monsters that are to be seen, not its own kind,
     and the guinea pigs that follow the player. */
 function isEnemy(attacker, other) {
   const isAnimal = NOT_MONSTERS.includes(other.kind.name) && other.pet !== true;
   const areFriends = isOnHerSide(attacker) && isOnHerSide(other);
   return other !== attacker && other.kind !== attacker.kind && !isAnimal && !areFriends
-    && other.isHidden !== true && other.figure.visible;
+    && other.isHidden !== true && other.figure.visible
+    && (!attacker.kind.huntsOnGround || isInReach(other));
 }
 
 /** The guinea pigs that follow the player and are not gone (guinea.js). */
@@ -79,15 +86,16 @@ function playerOrPet(attacker, range) {
 
 /** The nearest one to attack within range of a place (where the attacker is, if not given):
     first a guinea pig that follows the player, else the player or another monster, not high
-    above or below. null if there is nobody. */
+    above or below. Who is on her side attacks only monsters. null if there is nobody. */
 function findEnemy(attacker, range, x = attacker.x, y = attacker.y, z = attacker.z) {
-  const pet = isOnHerSide(attacker) ? null : nearestPet(range, x, z);
+  const isFriend = isOnHerSide(attacker);
+  const pet = isFriend ? null : nearestPet(range, x, z);
   if (pet !== null && Math.abs(pet.y - y) < 6) {
     return pet;
   }
   let best = null;
   let bestDistance = range;
-  if (game.isRunning && player.cave === null && Math.abs(player.y - y) < 8) {
+  if (!isFriend && game.isRunning && player.cave === null && Math.abs(player.y - y) < 8) {
     const distance = Math.hypot(player.x - x, player.z - z);
     if (distance < bestDistance) {
       best = player;

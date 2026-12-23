@@ -49,22 +49,23 @@ function startInTree(creature, number) {
   const tree = leafTrees[number % leafTrees.length];
   creature.leaf = { state: 'inTree', tree, seat: seatIn(tree), target: null, nextSpray: 0,
     alone: 0, fallAge: 0, swaySide: 1, fromX: 0, fromZ: 0 };
+  creature.heading = creature.leaf.seat.heading;
   sitDown(creature);
 }
 
-/** Back on its branch. */
+/** On its branch. */
 function sitDown(creature) {
   const { seat } = creature.leaf;
-  Object.assign(creature, { x: seat.x, y: seat.y, z: seat.z, heading: seat.heading, speed: 0,
-    tilt: 0 });
+  Object.assign(creature, { x: seat.x, y: seat.y, z: seat.z, speed: 0, tilt: 0 });
   creature.leaf.state = 'inTree';
 }
 
-/** In its tree it waits until somebody comes by below. */
-function waitInTree(creature) {
+/** In its tree it looks out of the leaves and waits until somebody comes by below. */
+function waitInTree(creature, seconds) {
   if (!creature.isSeen) {
     return;
   }
+  turnToward(creature, creature.leaf.seat.heading, seconds * 3);
   const { tree } = creature.leaf;
   const target = findEnemy(creature, LEAF_NOTICE, tree.x, tree.y, tree.z);
   if (target !== null) {
@@ -177,14 +178,28 @@ function walkToTree(creature, seconds) {
   stepAhead(creature, seconds, creature.kind.speed, onLand);
 }
 
-/** Up the trunk and onto its branch. */
+/** Up the trunk and around it, until it is at its branch. */
 function climbUp(creature, seconds) {
-  creature.y += CLIMB_SPEED * seconds;
-  creature.stride += CLIMB_SPEED * seconds;         // arms and legs move while it climbs
-  creature.speed = creature.kind.speed;
-  if (creature.y >= creature.leaf.seat.y) {
+  const { tree, seat } = creature.leaf;
+  const step = CLIMB_SPEED * seconds;
+  const left = seat.y - creature.y;
+  if (left <= step) {
     sitDown(creature);
+    return;
   }
+  // Its angle around the trunk and its distance from it come nearer to those of the branch
+  const share = step / left;
+  const angle = Math.atan2(creature.z - tree.z, creature.x - tree.x);
+  let turn = Math.atan2(seat.z - tree.z, seat.x - tree.x) - angle;
+  turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+  const out = lerp(Math.hypot(creature.x - tree.x, creature.z - tree.z),
+    Math.hypot(seat.x - tree.x, seat.z - tree.z), share);
+  creature.x = tree.x + Math.cos(angle + turn * share) * out;
+  creature.z = tree.z + Math.sin(angle + turn * share) * out;
+  creature.y += step;
+  turnToward(creature, Math.atan2(tree.x - creature.x, tree.z - creature.z), seconds * 5);
+  creature.stride += step;                          // arms and legs move while it climbs
+  creature.speed = creature.kind.speed;
 }
 
 /** For every update of a Blattmonster: waiting in its tree, falling, fighting or going home. */
@@ -192,7 +207,7 @@ function moveLeaf(creature, seconds) {
   const leaf = creature.leaf;
   leaf.nextSpray -= seconds;
   if (leaf.state === 'inTree') {
-    waitInTree(creature);
+    waitInTree(creature, seconds);
   } else if (leaf.state === 'falling') {
     fallLikeALeaf(creature, seconds);
   } else if (leaf.state === 'homeward') {

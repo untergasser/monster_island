@@ -6,11 +6,7 @@
 const MAP_PIXELS = 512;
 const mapState = { base: null, isLarge: false };
 
-const MAP_COLORS = {
-  deep: [47, 111, 179], shallow: [95, 201, 214], lake: [70, 150, 220], sand: [240, 220, 156],
-  grass: [140, 207, 77], forest: [79, 143, 55], jungle: [45, 120, 45], desert: [236, 200, 133],
-  rock: [163, 154, 145], snow: [250, 250, 255], ash: [107, 91, 88], lawn: [170, 225, 110],
-};
+const MAP_COLORS = { deep: [47, 111, 179], shallow: [95, 201, 214], lake: [70, 150, 220] };
 
 const mix = (a, b, share) => a.map((value, i) => value + (b[i] - value) * share);
 
@@ -24,25 +20,17 @@ function mapColor(x, z) {
     }
     return mix(MAP_COLORS.shallow, MAP_COLORS.deep, smoothstep(0, 18, -height));
   }
-  let color = mix(MAP_COLORS.grass, MAP_COLORS.forest, forestShare(x, z) * 0.9);
-  color = mix(color, MAP_COLORS.jungle, jungleShare(x, z));
-  color = mix(color, MAP_COLORS.desert, desertShare(x, z));
-  color = mix(color, MAP_COLORS.sand, smoothstep(3.5, 1.5, height) * (water === 0 ? 1 : 0));
-  color = mix(color, MAP_COLORS.rock, smoothstep(0.45, 0.6, steepness(x, z)) * 0.8);
-  color = mix(color, MAP_COLORS.rock, smoothstep(TREE_LINE - 20, TREE_LINE + 30, height));
-  color = mix(color, MAP_COLORS.snow, smoothstep(SNOW_LINE - 10, SNOW_LINE + 10, height));
-  const nearVolcano = Math.hypot(x - VOLCANO.x, z - VOLCANO.z);
-  color = mix(color, MAP_COLORS.ash, smoothstep(VOLCANO.foot * 0.8, VOLCANO.craterRadius,
-    nearVolcano));
-  if (outsideOfBox(x, z, SHOWCASE, 12) < 0) {
-    color = MAP_COLORS.lawn;
-  }
+  // The color of the ground at the nearest corner, see paintGround() in world.js
+  const column = Math.round((x + GROUND_SIZE / 2) / GROUND_CELL);
+  const row = Math.round((z + GROUND_SIZE / 2) / GROUND_CELL);
+  const corner = (row * GRID_COUNT + column) * 4;
+  const color = Array.from(groundPaint.paint.subarray(corner, corner + 3));
   // A little shadow on slopes that face away from the light in the northwest
   const slope = groundHeight(x + 6, z + 6) - height;
   return color.map((value) => value * clamp(1 - slope * 0.03, 0.72, 1.2));
 }
 
-/** The picture of the island, painted once from the heights. */
+/** The picture of the island, painted once from the ground and the water. */
 function paintMapBase() {
   const canvas = document.createElement('canvas');
   canvas.width = MAP_PIXELS;

@@ -1,42 +1,96 @@
 /*
  * The water: the sea around the island, the lakes, the river with its waterfall and the pool on
  * the field at the start. Where the water is comes from island.js. Every water surface is lighter
- * where it is shallow, foams at the shore and glitters in the sun.
+ * where it is shallow, foams at the shore, mirrors the sky and glitters in the sun. The surfaces
+ * are flat: their waves are a picture that moves over them in two directions at once.
  */
 'use strict';
 
-/** The colors of the water, the waves, the foam and the glitter. depth: how far the ground is
-    below the surface, negative on land. rush: white water in a fast river, 0 to 1. */
+const WAVE_SIZE = 128;                // pixels along each side of the picture of the waves
+
+/** The height of the waves in their picture. x, y and height from 0 to 1. */
+function waveHeight(x, y) {
+  return 0.45 * loopNoise(x * 5, y * 3, 5, 3, 91) + 0.28 * loopNoise(x * 9, y * 7, 9, 7, 92)
+    + 0.17 * loopNoise(x * 19, y * 15, 19, 15, 93) + 0.1 * loopNoise(x * 37, y * 31, 37, 31, 94);
+}
+
+/** Waves. Red and green: how much they rise to the right and upward (128 is level). Blue: their
+    height. */
+function paintWaves() {
+  const pixels = new Uint8Array(WAVE_SIZE * WAVE_SIZE * 4);
+  const step = 1 / WAVE_SIZE;
+  for (let row = 0; row < WAVE_SIZE; row += 1) {
+    for (let column = 0; column < WAVE_SIZE; column += 1) {
+      const x = column * step;
+      const y = row * step;
+      const right = waveHeight(x + step, y) - waveHeight(x - step, y);
+      const up = waveHeight(x, y + step) - waveHeight(x, y - step);
+      pixels.set([255 * clamp(0.5 + 3 * right, 0, 1), 255 * clamp(0.5 + 3 * up, 0, 1),
+        255 * waveHeight(x, y), 255], (row * WAVE_SIZE + column) * 4);
+    }
+  }
+  return makeReliefPicture(pixels, WAVE_SIZE);
+}
+
+/** The colors of the water, the waves, the foam, the mirrored sky and the glitter. depth: how
+    far the ground is below the surface, negative on land. rush: white water in a fast river, 0 to
+    1. flow: in a river how far across and along it, else 0. clear: 1 for the sea, through
+    which one sees deep, 0 for the lakes. light: 1 by day, less at night. */
 const WATER_COLOR_SHADER = `
   uniform float time;
   uniform vec3 fogColor;
   uniform float fogDensity;
   uniform vec3 sun;
-  vec4 waterColor(vec3 place, float depth, float rush, vec2 flow) {
-    vec3 shallow = vec3(0.35, 0.85, 0.82);
-    vec3 deep = vec3(0.05, 0.36, 0.66);
+  uniform float light;
+  uniform sampler2D wavePicture;
+  vec4 waterColor(vec3 place, float depth, float rush, vec2 flow, float clear) {
+    // Two layers of waves that move over each other; in a river they move along with it
+    bool isRiver = abs(flow.y) + rush > 0.001;
+    vec2 spot = isRiver ? vec2(flow.x, flow.y - time * (1.2 + 5.0 * rush)) : place.xz;
+    vec3 large = texture2D(wavePicture, spot * 0.035 + time * vec2(0.011, 0.007)).xyz;
+    vec3 small = texture2D(wavePicture, spot.yx * 0.11 + time * vec2(-0.02, 0.015)).xyz;
+    vec2 slope = (large.xy - 0.5) * 0.55 + (small.yx - 0.5) * (0.6 + rush);
+    vec3 facing = normalize(vec3(-slope.x, 1.0, -slope.y));
+
+    vec3 shallow = vec3(0.3, 0.86, 0.84);
+    vec3 deep = vec3(0.04, 0.33, 0.62);
     vec3 color = mix(shallow, deep, smoothstep(0.0, 22.0, depth));
+    color *= 0.9 + 0.35 * (large.z - 0.5) + 0.3 * (small.z - 0.5);
 
-    // Waves as moving lines, and foam where the water is shallow
-    float wave = sin(place.x * 0.09 + time * 1.3) * sin(place.z * 0.07 - time * 0.9);
-    color += 0.035 * wave;
-    float foamLine = sin(depth * 5.0 - time * 2.2) * 0.5 + 0.5;
-    float foam = smoothstep(1.6, 0.0, depth) * smoothstep(0.55, 0.95, foamLine);
-    color = mix(color, vec3(0.97, 0.99, 1.0), foam + smoothstep(0.25, -0.2, depth));
+    // In shallow water the sun draws a net of light on the ground
+    float net = 1.0 - abs(large.z + small.z - 1.0) * 7.0;
+    color += vec3(0.2, 0.2, 0.14) * smoothstep(0.2, 1.0, net)
+      * (1.0 - smoothstep(0.6, 5.0, depth));
 
-    // A river flows: streaks move along it, white where it rushes
-    float streak = sin(flow.y * 0.55 - time * (2.0 + 6.0 * rush) + 2.0 * sin(flow.x * 0.7));
-    color += (0.04 + 0.1 * rush) * streak * step(0.001, abs(flow.y) + rush);
-    color = mix(color, vec3(0.95, 0.98, 1.0), rush * (0.55 + 0.35 * streak));
+    // Lines of foam run toward the shore and break up
+    float foamLine = sin(depth * 5.0 - time * 1.6 + 5.0 * large.z) * 0.5 + 0.5;
+    float foam = (1.0 - smoothstep(0.0, 1.6, depth)) * smoothstep(0.6, 0.95, foamLine)
+      * smoothstep(0.35, 0.6, small.z);
+    float edge = (0.3 + 0.3 * small.z) * mix(0.45, 1.0, clear);
+    foam = max(foam, 1.0 - smoothstep(-0.1, edge, depth));
 
-    // Glitter in the direction of the sun
-    vec3 view = normalize(cameraPosition - place);
-    vec3 shine = reflect(-sun, vec3(0.03 * wave, 1.0, 0.03 * wave));
-    color += 0.35 * pow(max(dot(view, shine), 0.0), 60.0);
+    // White water in a fast river
+    float streak = smoothstep(0.35, 0.75, 0.6 * large.z + 0.4 * small.z);
+    foam = max(foam, min(1.0, 1.25 * rush * (0.55 + 0.6 * streak)));
+    color = mix(color, vec3(0.95, 0.98, 1.0), foam) * light;
 
-    float alpha = mix(0.55, 0.92, smoothstep(0.0, 8.0, depth));
-    alpha = max(alpha, rush * 0.9);
+    // The sky is mirrored, more where one looks flat over the water
     float distance = length(cameraPosition - place);
+    vec3 view = (cameraPosition - place) / distance;
+    float mirror = 0.03 + 0.5 * pow(1.0 - clamp(dot(view, facing), 0.0, 1.0), 4.0);
+    vec3 above = mix(fogColor, fogColor * vec3(0.36, 0.62, 0.97),
+      smoothstep(-0.1, 0.35, reflect(-view, facing).y));
+    color = mix(color, above, mirror * (1.0 - foam));
+
+    // Glitter in the direction of the sun or the moon
+    float shine = max(dot(view, reflect(-sun, facing)), 0.0);
+    color += vec3(1.0, 0.95, 0.8) * (0.9 * pow(shine, 220.0) + 0.12 * pow(shine, 14.0)) * light;
+
+    // In shallow water one sees the corals, the fish and the ground, which is blue and green
+    // itself there, see lookThroughWater() in world.js
+    float alpha = mix(mix(0.22, 0.12, clear), 0.93,
+      smoothstep(1.5, mix(9.0, 14.0, clear), depth));
+    alpha = max(alpha, max(mirror, foam * 0.9));
     float fogAmount = 1.0 - exp(-fogDensity * fogDensity * distance * distance);
     return vec4(mix(color, fogColor, fogAmount), mix(alpha, 1.0, fogAmount));
   }`;
@@ -47,6 +101,8 @@ function waterUniforms(fog) {
     time: { value: 0 },
     fogColor: { value: fog.color.clone().convertLinearToSRGB() },     // the shader works in sRGB
     fogDensity: { value: fog.density },
+    light: { value: 1 },
+    wavePicture: { value: paintWaves() },
     sun: { value: new THREE.Vector3(0.4, 0.75, 0.3).normalize() },
   };
 }
@@ -98,7 +154,7 @@ function buildSea(uniforms) {
           depth = texture2D(heights, spot).r * 50.0 - 10.0;
         }
         if (depth < -0.3) discard;                    // land
-        gl_FragColor = waterColor(seaPlace, depth, 0.0, vec2(0.0));
+        gl_FragColor = waterColor(seaPlace, depth, 0.0, vec2(0.0), 1.0);
       }`,
   });
   const sea = new THREE.Mesh(shape, material);
@@ -107,7 +163,8 @@ function buildSea(uniforms) {
   return sea;
 }
 
-/** The shader of lakes, the river and the pool: depth, rush and flow come with every point. */
+/** The shader of lakes, the river and the pool: what it needs comes with every point, see
+    addWaterPoint(). */
 function makeInlandWaterMaterial(uniforms) {
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -118,16 +175,19 @@ function makeInlandWaterMaterial(uniforms) {
       attribute float depth;
       attribute float rush;
       attribute vec2 flow;
+      attribute float shown;
       varying vec3 waterPlace;
       varying float waterDepth;
       varying float waterRush;
       varying vec2 waterFlow;
+      varying float waterShown;
       void main() {
         vec4 world = modelMatrix * vec4(position, 1.0);
         waterPlace = world.xyz;
         waterDepth = depth;
         waterRush = rush;
         waterFlow = flow;
+        waterShown = shown;
         gl_Position = projectionMatrix * viewMatrix * world;
       }`,
     fragmentShader: `
@@ -135,17 +195,35 @@ function makeInlandWaterMaterial(uniforms) {
       varying float waterDepth;
       varying float waterRush;
       varying vec2 waterFlow;
+      varying float waterShown;
       ${WATER_COLOR_SHADER}
       void main() {
-        if (waterDepth < -0.3) discard;               // land
-        gl_FragColor = waterColor(waterPlace, waterDepth, waterRush, waterFlow);
+        if (waterDepth < -0.3 || waterShown < 0.0) discard;
+        gl_FragColor = waterColor(waterPlace, waterDepth, waterRush, waterFlow, 0.0);
+        gl_FragColor.a *= smoothstep(0.0, 1.0, waterShown);
       }`,
   });
 }
 
-/** A water surface from points [x, y, z] and their depth, rush and flow, and the triangles
-    between them. Triangles that lie completely on land are left out. */
-function finishWater(places, depths, rushes, flows, corners, material) {
+/** The points of a water surface, still empty. */
+function newWaterPoints() {
+  return { places: [], depths: [], rushes: [], flows: [], shown: [] };
+}
+
+/** Adds a point to a water surface. In the river, rush tells how fast and white the water is
+    there, flow is [how far across, how far along the river], and shown is 0 where the river ends
+    and lake or sea begin: from there to 1 it fades in. */
+function addWaterPoint(points, x, level, z, { rush = 0, flow = [0, 0], shown = 1 } = {}) {
+  points.places.push(x, level, z);
+  points.depths.push(level - groundHeight(x, z));
+  points.rushes.push(rush);
+  points.flows.push(...flow);
+  points.shown.push(shown);
+}
+
+/** A water surface from its points and the triangles between them. Triangles that lie completely
+    on land are left out. */
+function finishWater({ places, depths, rushes, flows, shown }, corners, material) {
   const kept = [];
   for (let k = 0; k < corners.length; k += 3) {
     const [a, b, c] = [corners[k], corners[k + 1], corners[k + 2]];
@@ -158,6 +236,7 @@ function finishWater(places, depths, rushes, flows, corners, material) {
   shape.setAttribute('depth', new THREE.Float32BufferAttribute(depths, 1));
   shape.setAttribute('rush', new THREE.Float32BufferAttribute(rushes, 1));
   shape.setAttribute('flow', new THREE.Float32BufferAttribute(flows, 2));
+  shape.setAttribute('shown', new THREE.Float32BufferAttribute(shown, 1));
   shape.setIndex(kept);
   shape.computeBoundingSphere();
   const mesh = new THREE.Mesh(shape, material);
@@ -165,99 +244,85 @@ function finishWater(places, depths, rushes, flows, corners, material) {
   return mesh;
 }
 
-/** A lake: rings around its middle out to beyond the shore, at the height of its water. */
+/** The rings of points of a lake. First some in the middle, as shares of the way to the shore,
+    then some along the shore, in meters from it: there they are close together, so that the foam
+    follows the shore. */
+const MIDDLE_RINGS = [0, 0.25, 0.45, 0.6, 0.72, 0.82];
+const SHORE_RINGS = [-13, -9, -6, -4, -2.2, -0.8, 0.6, 2.5, LAKE_EDGE];
+
+/** A lake: rings around its middle out to a little behind its shore. */
 function buildLake(lake, material) {
-  const RINGS = 24;
-  const AROUND = 72;
-  const reach = lake.radius * 1.3 + 8;
-  const places = [];
-  const depths = [];
-  const corners = [];
-  for (let ring = 0; ring <= RINGS; ring += 1) {
-    const distance = reach * Math.sqrt(ring / RINGS);
-    const count = ring === 0 ? 1 : AROUND;
-    for (let k = 0; k < count; k += 1) {
-      const around = (k / AROUND) * Math.PI * 2;
-      const x = lake.x + Math.cos(around) * distance;
-      const z = lake.z + Math.sin(around) * distance;
-      places.push(x, lake.level, z);
-      depths.push(lake.level - groundHeight(x, z));
-    }
-  }
-  const pointOf = (ring, k) => (ring === 0 ? 0 : 1 + (ring - 1) * AROUND + (k % AROUND));
-  for (let ring = 0; ring < RINGS; ring += 1) {
+  const AROUND = 108;
+  const rings = MIDDLE_RINGS.length + SHORE_RINGS.length;
+  const points = newWaterPoints();
+  for (let ring = 0; ring < rings; ring += 1) {
     for (let k = 0; k < AROUND; k += 1) {
-      if (ring === 0) {
-        corners.push(0, pointOf(1, k + 1), pointOf(1, k));
-      } else {
-        const a = pointOf(ring, k);
-        const b = pointOf(ring, k + 1);
-        const c = pointOf(ring + 1, k);
-        const d = pointOf(ring + 1, k + 1);
-        corners.push(a, b, c, b, d, c);
-      }
+      const around = (k / AROUND) * Math.PI * 2;
+      const shore = lakeShore(lake, Math.atan2(Math.sin(around), Math.cos(around)));
+      const isMiddle = ring < MIDDLE_RINGS.length;
+      const distance = isMiddle ? shore * MIDDLE_RINGS[ring]
+        : shore + SHORE_RINGS[ring - MIDDLE_RINGS.length];
+      addWaterPoint(points, lake.x + Math.cos(around) * distance, lake.level,
+        lake.z + Math.sin(around) * distance);
     }
   }
-  const count = depths.length;
-  return finishWater(places, depths, new Array(count).fill(0), new Array(count * 2).fill(0),
-    corners, material);
+  const corners = [];
+  for (let ring = 0; ring < rings - 1; ring += 1) {
+    for (let k = 0; k < AROUND; k += 1) {
+      const a = ring * AROUND + k;
+      const b = ring * AROUND + ((k + 1) % AROUND);
+      corners.push(a, b, a + AROUND, b, b + AROUND, a + AROUND);
+    }
+  }
+  return finishWater(points, corners, material);
 }
 
 /** The river as a band along its middle line, every few meters a row of points across it. It
-    leaves out the parts in the lakes and ends where it meets the sea. */
+    ends at the lakes and where it meets the sea. */
 function buildRiver(material) {
-  const ACROSS = 7;
-  const places = [];
-  const depths = [];
-  const rushes = [];
-  const flows = [];
+  const points = newWaterPoints();
   const corners = [];
-  let rows = 0;
+  let before = null;                          // the first point of the row before
   let along = 0;
-  let isRowBefore = false;
   for (let i = 0; i < RIVER.length - 1; i += 1) {
     const [ax, az, aLevel] = RIVER[i];
     const [bx, bz, bLevel] = RIVER[i + 1];
     const length = Math.hypot(bx - ax, bz - az);
     const steps = Math.max(1, Math.round(length / 3));
-    const fall = Math.abs(aLevel - bLevel) / length;
+    const rush = smoothstep(0.08, 0.5, Math.abs(aLevel - bLevel) / length);
+    const sideX = -(bz - az) / length;
+    const sideZ = (bx - ax) / length;
     for (let step = 0; step < steps; step += 1) {
       const part = step / steps;
       const x = lerp(ax, bx, part);
       const z = lerp(az, bz, part);
       const level = lerp(aLevel, bLevel, part);
-      const river = riverAt(x, z);
-      const isWater = lakeAt(x, z) === null && level > 0.15 && river !== null;
-      if (!isWater) {
-        isRowBefore = false;
+      if (level < 0.1 || outsideOfLakes(x, z) < -12) {
+        before = null;
         continue;
       }
-      const half = river.width / 2 + 4;
-      const sideX = -(bz - az) / length;
-      const sideZ = (bx - ax) / length;
-      for (let k = 0; k < ACROSS; k += 1) {
-        const across = (k / (ACROSS - 1) - 0.5) * 2 * half;
+      // Closer together near its two shores, so that the foam follows them
+      const half = riverAt(x, z).width / 2;
+      const places = [-half - 3, -half - 0.6, 1 - half, 2.5 - half, 0, half - 2.5, half - 1,
+        half + 0.6, half + 3];
+      const first = points.depths.length;
+      for (const across of places) {
         const px = x + sideX * across;
         const pz = z + sideZ * across;
-        places.push(px, level, pz);
-        depths.push(level - groundHeight(px, pz));
-        rushes.push(smoothstep(0.08, 0.5, fall));
-        flows.push(across, along + part * length);
+        const shown = Math.min(outsideOfLakes(px, pz) - LAKE_EDGE + 1, 1.5 * (level - 0.15));
+        addWaterPoint(points, px, level, pz, { rush, flow: [across, along + part * length],
+          shown });
       }
-      if (isRowBefore) {
-        const first = (rows - 1) * ACROSS;
-        for (let k = 0; k < ACROSS - 1; k += 1) {
-          const a = first + k;
-          const b = a + ACROSS;
-          corners.push(a, b, a + 1, a + 1, b, b + 1);
-        }
+      for (let k = 0; k < places.length - 1 && before !== null; k += 1) {
+        const a = before + k;
+        const b = first + k;
+        corners.push(a, b, a + 1, a + 1, b, b + 1);
       }
-      rows += 1;
-      isRowBefore = true;
+      before = first;
     }
     along += length;
   }
-  const river = finishWater(places, depths, rushes, flows, corners, material);
+  const river = finishWater(points, corners, material);
   river.name = 'river';
   return river;
 }
@@ -267,15 +332,12 @@ function buildPool(material) {
   const pool = SHOWCASE_POOL;
   const columns = Math.ceil((pool.halfWidth * 2 + 8) / 2);
   const rows = Math.ceil((pool.halfLength * 2 + 8) / 2);
-  const places = [];
-  const depths = [];
+  const points = newWaterPoints();
   const corners = [];
   for (let row = 0; row <= rows; row += 1) {
     for (let column = 0; column <= columns; column += 1) {
-      const x = pool.x - pool.halfWidth - 4 + column * 2;
-      const z = pool.z - pool.halfLength - 4 + row * 2;
-      places.push(x, pool.level, z);
-      depths.push(pool.level - groundHeight(x, z));
+      addWaterPoint(points, pool.x - pool.halfWidth - 4 + column * 2, pool.level,
+        pool.z - pool.halfLength - 4 + row * 2);
       if (row < rows && column < columns) {
         const a = row * (columns + 1) + column;
         const b = a + columns + 1;
@@ -283,9 +345,7 @@ function buildPool(material) {
       }
     }
   }
-  const count = depths.length;
-  return finishWater(places, depths, new Array(count).fill(0), new Array(count * 2).fill(0),
-    corners, material);
+  return finishWater(points, corners, material);
 }
 
 /** All water together. Its uniforms are in userData, so that the waves can move. */

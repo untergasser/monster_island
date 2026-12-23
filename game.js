@@ -29,9 +29,9 @@ const sky = buildSky(scene.fog);
 const nature = buildNature();
 const volcano = buildVolcano();
 scene.add(ground, caves, water, sky, nature, volcano, shots, weather, meatPieces, spears, webs,
-  dandelions);
+  dandelions, shadows);
 placePlayer(scene);
-makeCreatures(scene);
+makeCreatures();
 scatterMeat();
 scatterDandelions();
 const showcase = buildShowcase(scene);
@@ -81,6 +81,8 @@ function lightTheWorld(seconds) {
   skyLight.color.copy(SKY_COLOR).lerp(NIGHT_SKY_COLOR, night);
   skyLight.intensity = (lerp(1.5, 0.5, night) * (1 - 0.3 * data.wetness) + 2.5 * data.flash)
     * (1 - game.caveLight * 0.75);
+  // The trees throw shadows, less in the rain and at night
+  shade.place.value.z = (1 - 0.6 * data.wetness) * (1 - 0.7 * night);
   // The lantern shines in caves, and a little outside at night
   lantern.intensity = 7 * game.caveLight + 4 * night * (1 - game.caveLight);
   // The light is a little in front of her and above her head
@@ -88,7 +90,7 @@ function lightTheWorld(seconds) {
     player.z + Math.cos(player.heading) * 1.5);
   caveLantern.place.value.copy(lantern.position);
   caveLantern.strength.value = game.caveLight;
-  // The sky, the water and the clouds know about it too
+  // The sky and the water know about it too
   const skyUniforms = sky.material.uniforms;
   skyUniforms.horizon.value.copy(scene.fog.color).convertLinearToSRGB();
   skyUniforms.grey.value = data.wetness * 0.9;
@@ -97,10 +99,9 @@ function lightTheWorld(seconds) {
   const waterUniforms = water.userData.uniforms;
   waterUniforms.fogColor.value.copy(scene.fog.color).convertLinearToSRGB();
   waterUniforms.fogDensity.value = scene.fog.density;
+  waterUniforms.light.value = lerp(1, 0.2, night) * (1 - 0.3 * data.wetness) + 0.3 * data.flash;
   waterUniforms.sun.value.copy(night > 0.5 ? skyUniforms.moon.value : skyUniforms.sun.value);
-  const clouds = nature.userData.clouds.material;
-  clouds.color.setScalar(1 - 0.45 * data.wetness - 0.6 * night);
-  clouds.emissive.set('#c8d8e8').multiplyScalar(1 - 0.7 * data.wetness - 0.85 * night);
+  skyUniforms.drift.value = game.time * 0.0006;
   const name = player.cave === null ? null : player.cave.cave.name;
   if (name !== game.lastCave) {
     game.lastCave = name;
@@ -141,9 +142,13 @@ function drawFrame(seconds) {
   if (game.isRunning) {
     movePlayer(seconds, step, view.angle);
   }
+  buildNextFineSkin();
+  fireTime.value = game.time;
+  clearShadows();
   animatePlayer(game.time);
   moveCreatures(seconds, game.time, game.frame);
   moveShowcase(showcase, seconds, game.time);
+  finishShadows();
   moveShots(seconds, game.time);
   moveSpears(seconds, game.time);
   moveMeat(seconds, game.time);

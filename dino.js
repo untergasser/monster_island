@@ -3,13 +3,14 @@
  * come out and hunt near their cave, and at dawn they go back in. Whoever comes near, the player
  * or another monster, is whipped away: the rolled-up tail unrolls with force, and the victim
  * flies through the air until it crashes into something. For the player that costs a heart (see
- * flyAfterWhip() in player.js). Their bodies are built in monsters.js.
+ * flyAfterWhip() in player.js). Their bodies are built in reptiles.js.
  */
 'use strict';
 
 const DINO_CHASE = 18;            // meters: it hunts who comes so near
 const DINO_RUN = 5;               // meters per second when it hunts
-const WHIP_REACH = 2.6;           // meters: so near it must be to whip
+const WHIP_REACH = 2.6;           // meters: so near it goes to its victim to whip it
+const TAIL_REACH = 4;             // meters: so far its tail reaches, if it cannot get nearer
 const WHIP_PAUSE = 3;             // seconds between two whips
 const WHIP_SPEED = 11;            // meters per second: so fast its victim flies away
 const DINO_ROAM = 110;            // meters around its cave where it hunts at night
@@ -18,9 +19,6 @@ const dinoRandom = createRandom(9292);
 
 /** Is it night, so that the Dunkeldinos come out? */
 const isDinoNight = () => weather.userData.daylight < 0.25;
-
-/** The flat place in front of the entrance of a cave. */
-const doorOf = (cave) => FLAT_PLACES.find((flat) => flat.cave === cave);
 
 const WHIP_TIME = 0.8;             // seconds: the tail unrolls and rolls up again
 
@@ -35,18 +33,20 @@ function uncurlOf(whipping) {
 function startInCave(creature, number) {
   const cave = CAVES[number % CAVES.length];
   creature.dino = { state: 'cave', cave, along: 15 + dinoRandom() * (cave.lengths.at(-1) - 25),
-    direction: dinoRandom() < 0.5 ? -1 : 1, nextWhip: 0, goalX: 0, goalZ: 0, timer: 0 };
+    direction: dinoRandom() < 0.5 ? -1 : 1, nextWhip: 0, reach: WHIP_REACH, goalX: 0, goalZ: 0,
+    timer: 0 };
   creature.cave = cave;
   creature.whipping = 0;
   followTunnel(creature, 0, 0);
 }
 
-/** Moves it along the middle line of its tunnel, so far forward (negative: back). */
+/** Moves it along the middle line of its tunnel, so far forward (negative: back, and out to the
+    flat place in front of the entrance). */
 function followTunnel(creature, step, seconds) {
   const dino = creature.dino;
   const total = dino.cave.lengths.at(-1);
-  dino.along = clamp(dino.along + step, -2, total - 4);
-  const spot = caveSpot(dino.cave, Math.max(0, dino.along));
+  dino.along = clamp(dino.along + step, -DOOR_WAY, total - 4);
+  const spot = caveSpot(dino.cave, dino.along);
   creature.x = spot.x;
   creature.z = spot.z;
   creature.y = spot.floor;
@@ -54,16 +54,6 @@ function followTunnel(creature, step, seconds) {
   turnToward(creature, Math.atan2(spot.alongX * sign, spot.alongZ * sign), seconds * 6 + 0.001);
   creature.speed = Math.abs(step) / Math.max(seconds, 0.001);
   creature.stride += Math.abs(step);
-}
-
-/** Who it can whip: the player or another monster on the ground, near enough. null if nobody. */
-function findVictim(creature, range) {
-  const target = findEnemy(creature, range);
-  if (target === null || target === player) {
-    return target;
-  }
-  const isOnGround = Math.abs(target.y - groundHeight(target.x, target.z)) < 0.5;
-  return isOnGround && !target.kind.isBoss ? target : null;
 }
 
 /** It turns its tail toward its victim, and whips it away: the tail unrolls (see uncurlOf()). */
@@ -87,6 +77,7 @@ function whipAway(creature, target, seconds, time) {
     flingCreature(target, speedX, speedZ);
   }
   creature.dino.nextWhip = time + WHIP_PAUSE;
+  creature.dino.reach = WHIP_REACH;
 }
 
 /** In its cave: to and fro, or after the player if she is in the same cave; at night out. */
@@ -124,10 +115,8 @@ function walkInCave(creature, seconds, time) {
 function leaveCave(creature, seconds) {
   const dino = creature.dino;
   followTunnel(creature, -creature.kind.speed * seconds, seconds);
-  if (dino.along <= 0) {
-    const door = doorOf(dino.cave);
-    Object.assign(creature, { x: door.x, z: door.z, y: groundHeight(door.x, door.z),
-      cave: null });
+  if (dino.along <= -DOOR_WAY) {
+    creature.cave = null;
     dino.state = 'outside';
     dino.timer = 0;
   }
@@ -141,15 +130,17 @@ function huntOutside(creature, seconds, time) {
     dino.state = 'returning';
     return;
   }
-  const victim = creature.isSeen ? findVictim(creature, DINO_CHASE) : null;
+  const victim = creature.isSeen ? findEnemy(creature, DINO_CHASE) : null;
   if (victim !== null) {
     const dx = victim.x - creature.x;
     const dz = victim.z - creature.z;
-    if (Math.hypot(dx, dz) < WHIP_REACH) {
+    if (Math.hypot(dx, dz) < dino.reach) {
       whipAway(creature, victim, seconds, time);
-    } else {
-      turnToward(creature, Math.atan2(dx, dz), seconds * 6);
-      stepAhead(creature, seconds, DINO_RUN, nearCaves);
+      return;
+    }
+    turnToward(creature, Math.atan2(dx, dz), seconds * 6);
+    if (!stepAhead(creature, seconds, DINO_RUN, nearCaves)) {
+      dino.reach = TAIL_REACH;            // it cannot get nearer, so it whips from here
     }
     return;
   }
@@ -180,8 +171,8 @@ function returnToCave(creature, seconds) {
   const door = doorOf(dino.cave);
   const dx = door.x - creature.x;
   const dz = door.z - creature.z;
-  if (Math.hypot(dx, dz) < 2) {
-    dino.along = 0;
+  if (Math.hypot(dx, dz) < 1) {
+    dino.along = -DOOR_WAY;
     dino.direction = 1;
     creature.cave = dino.cave;
     dino.state = 'cave';

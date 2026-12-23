@@ -8,7 +8,7 @@
  */
 'use strict';
 
-const PLANT_SIZE = 3;             // times as large as built in monsters.js
+const PLANT_SIZE = 3;             // times as large as built in monsters.js, see KINDS
 const PLANT_REACH = 3.5;          // meters: so near it snaps
 const HELD_TIME = 10;             // seconds in the jaws, then it costs a heart
 const PLANT_PAUSE = 8;            // seconds after letting go, before it snaps again
@@ -43,7 +43,6 @@ function plantNearTree(creature, number) {
   }
   const place = plantPlaces[number % plantPlaces.length];
   Object.assign(creature, { x: place.x, z: place.z, y: groundHeight(place.x, place.z) });
-  creature.figure.scale.setScalar(PLANT_SIZE);
   creature.plantPause = 0;
 }
 
@@ -135,9 +134,4 @@ function pickUpSwords(time) {
       creature.swordBack = time + SWORD_BACK;
     }
   }
-}
-
-/** The plant of the field is as large as the others and snaps now and then. */
-function showPlant(creature) {
-  creature.figure.scale.setScalar(PLANT_SIZE);
 }

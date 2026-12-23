@@ -1,8 +1,8 @@
 /*
- * The player: a girl as in the drawing "spieler_frau", with long brown hair, a green top, yellow
- * trousers and brown boots. She walks, runs, jumps and swims, bounces off trees and stones, and
- * the camera follows her. One can look around freely while she walks: her way only changes when
- * the keys or the stick change. Keys, mouse and fingers are read in controls.js.
+ * How the player moves: she walks, runs, jumps and swims, bounces off trees and stones, and the
+ * camera follows her. One can look around freely while she walks: her way only changes when the
+ * keys or the stick change. Her figure is in girl.js; keys, mouse and fingers are read in
+ * controls.js.
  */
 'use strict';
 
@@ -27,65 +27,6 @@ const HIT_RULES = {
   spiderBite: { hits: 3, memory: 20 },
 };
 const RIVER_PULL = 1.3;       // meters per second: the river carries her when she swims in it
-
-const SKIN = '#f3c9a5';
-const HAIR = '#a3521f';
-const TOP = '#4fae47';
-const TROUSERS = '#f2cf2d';
-const BOOTS = '#8b4a1e';
-
-function buildPlayer() {
-  const figure = new THREE.Group();
-  figure.name = 'player';
-
-  // Legs: yellow trousers, brown boots. They turn at the hip.
-  for (const side of [-1, 1]) {
-    const name = side < 0 ? 'leftLeg' : 'rightLeg';
-    figure.add(partAt(name, [side * 0.11, 0.9, 0], (shapes) => {
-      shapes.limb(0.085, [0, 0, 0], [0, -0.45, 0.02], TROUSERS);
-      shapes.limb(0.08, [0, -0.47, 0.02], [0, -0.78, 0], BOOTS);
-      shapes.box(0.14, 0.09, 0.24, BOOTS, [0, -0.85, 0.05]);
-    }));
-  }
-
-  // Body: green top, a little wider at the shoulders
-  figure.add(partAt('body', [0, 0.9, 0], (shapes) => {
-    shapes.ball(0.17, TROUSERS, [0, 0.02, 0], [1.25, 0.6, 0.85]);
-    shapes.limb(0.17, [0, 0.12, 0], [0, 0.42, 0], TOP);
-    shapes.ball(0.2, TOP, [0, 0.46, 0], [1.25, 0.45, 0.8]);
-  }));
-
-  // Arms: long green sleeves, open hands
-  for (const side of [-1, 1]) {
-    const name = side < 0 ? 'leftArm' : 'rightArm';
-    figure.add(partAt(name, [side * 0.26, 1.36, 0], (shapes) => {
-      shapes.limb(0.065, [0, 0, 0], [side * 0.06, -0.48, 0], TOP);
-      shapes.ball(0.065, SKIN, [side * 0.07, -0.58, 0], [1, 1.1, 0.7]);
-      for (const finger of [-1, 0, 1]) {
-        shapes.limb(0.018, [side * 0.07, -0.6, finger * 0.03], [side * 0.08, -0.67, finger * 0.045],
-          SKIN);
-      }
-    }));
-  }
-
-  // Head with long brown hair and a big smile
-  figure.add(partAt('head', [0, 1.46, 0], (shapes) => {
-    shapes.limb(0.05, [0, -0.02, 0], [0, 0.08, 0], SKIN);
-    shapes.ball(0.15, SKIN, [0, 0.2, 0.01], [0.95, 1.08, 0.95]);
-    shapes.ball(0.162, HAIR, [0, 0.24, -0.025], [1, 0.95, 1]);
-    shapes.box(0.33, 0.48, 0.12, HAIR, [0, 0.03, -0.1]);              // long hair at the back
-    for (const side of [-1, 1]) {
-      shapes.box(0.07, 0.34, 0.1, HAIR, [side * 0.14, 0.08, 0.03], [0, 0, side * 0.05]);
-      shapes.ball(0.022, '#2a1a12', [side * 0.055, 0.22, 0.137]);       // eyes
-      shapes.ball(0.03, '#f29a9a', [side * 0.09, 0.15, 0.12], [1, 0.7, 0.5]);   // cheeks
-    }
-    const smile = new THREE.TorusGeometry(0.06, 0.013, 6, 12, Math.PI);
-    shapes.add(smile, '#d62f3a', [0, 0.155, 0.135], [Math.PI, 0, 0], [1, 0.8, 1]);
-  }));
-
-  figure.add(makeShadow(0.38));
-  return mergeFigure(figure);
-}
 
 
 // ----- Moving -----
@@ -124,15 +65,15 @@ function placePlayer(scene) {
   player.figure = buildPlayer();
   const meat = new THREE.Mesh(meatShape(), FIGURE_MATERIAL);
   meat.name = 'meatInHand';
-  meat.position.set(0.08, -0.64, 0.06);
-  meat.rotation.set(-1.2, 0, 0);
-  player.figure.getObjectByName('rightArm').add(meat);
+  meat.position.set(0.03, -0.07, 0.1);
+  meat.rotation.set(-0.5, 0, 0.62);
+  player.figure.getObjectByName('rightHand').add(meat);
   // And a sword in her left hand, while she has one (see plant.js)
-  const sword = swordPart();
+  const sword = new THREE.Mesh(swordShape(), FIGURE_MATERIAL);
   sword.name = 'swordInHand';
-  sword.position.set(-0.08, -0.62, 0.08);
-  sword.rotation.set(1.4, 0, 0);
-  player.figure.getObjectByName('leftArm').add(sword);
+  sword.position.set(-0.035, -0.06, 0.02);
+  sword.rotation.set(-1.75, 0, -0.62);
+  player.figure.getObjectByName('leftHand').add(sword);
   player.y = groundHeight(player.x, player.z);
   scene.add(player.figure);
 }
@@ -381,73 +322,6 @@ function keepNearIsland() {
   if (distance > SEA_LIMIT) {
     player.x *= SEA_LIMIT / distance;
     player.z *= SEA_LIMIT / distance;
-  }
-}
-
-/** Legs and arms swing while she walks, she paddles while she swims. */
-function animatePlayer(time) {
-  const { figure } = player;
-  const parts = figure.userData.parts ?? (figure.userData.parts = {
-    leftLeg: figure.getObjectByName('leftLeg'),
-    rightLeg: figure.getObjectByName('rightLeg'),
-    leftArm: figure.getObjectByName('leftArm'),
-    rightArm: figure.getObjectByName('rightArm'),
-    body: figure.getObjectByName('body'),
-    head: figure.getObjectByName('head'),
-    shadow: figure.getObjectByName('shadow'),
-    meat: figure.getObjectByName('meatInHand'),
-    sword: figure.getObjectByName('swordInHand'),
-  });
-  parts.meat.visible = player.meat > 0;
-  parts.sword.visible = player.hasSword;
-  const isRunning = player.speed > WALK_SPEED * 1.2;
-  const swing = Math.min(1, player.speed / WALK_SPEED) * (isRunning ? 0.9 : 0.6);
-  const phase = player.stride * 2.1;
-  let legSwing = Math.sin(phase) * swing;
-  let armSwing = -Math.sin(phase) * swing * 0.9;
-  let otherArmSwing = -armSwing;
-  let armSpread = 0.12;
-  if (player.isSwimming) {
-    legSwing = Math.sin(time * 6) * 0.35;
-    armSwing = Math.sin(time * 3) * 1.2 - 1.3;
-    otherArmSwing = Math.sin(time * 3 + Math.PI) * 1.2 - 1.3;
-    armSpread = 0.5;
-  } else if (!player.isOnGround) {
-    legSwing = 0.5;
-    armSwing = -1.5;
-    otherArmSwing = 1.5;
-    armSpread = 0.4;
-  }
-  parts.leftLeg.rotation.x = legSwing;
-  parts.rightLeg.rotation.x = -legSwing;
-  parts.leftArm.rotation.x = armSwing;
-  parts.rightArm.rotation.x = otherArmSwing;
-  parts.leftArm.rotation.z = -armSpread;
-  parts.rightArm.rotation.z = armSpread;
-  let bob = 0;
-  if (player.isOnGround && !player.isSwimming) {
-    bob = Math.abs(Math.sin(phase)) * 0.04 * swing;
-  }
-  const breath = Math.sin(time * 2.2) * 0.008;
-  parts.body.position.y = 0.9 + bob + breath;
-  parts.head.position.y = 1.46 + bob + breath;
-  parts.head.rotation.z = Math.sin(time * 0.9) * 0.04;
-
-  figure.position.set(player.x, player.y, player.z);
-  figure.rotation.y = player.heading;
-  if (player.isSwimming) {
-    figure.rotation.x = 0.5;            // she lies in the water
-    parts.shadow.visible = false;
-  } else {
-    // After a bump into a tree she leans back for a moment, flying after a whip even more
-    figure.rotation.x = -0.28 * smoothstep(0.45, 0, player.bumped);
-    if (player.flung !== null) {
-      figure.rotation.x = -1.1;
-    }
-    const ground = floorAt(player.x, player.y + 0.5, player.z).height;
-    parts.shadow.visible = true;
-    parts.shadow.position.y = ground - player.y + 0.04;
-    parts.shadow.scale.setScalar(1 / (1 + Math.max(0, player.y - ground) * 0.4));
   }
 }
 

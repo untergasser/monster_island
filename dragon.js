@@ -3,7 +3,7 @@
  * with its purple wings and circles around the top of the volcano, and some time after the
  * eruption it lands in the crater again. It shoots lava (shots.js) and lightning (lightning.js)
  * at the player, from the air and in the crater. Lava costs a heart at once, two of its bolts
- * within half a minute as well (HIT_RULES in player.js). Its body is built in monsters.js.
+ * within half a minute as well (HIT_RULES in player.js). Its body is built in reptiles.js.
  */
 'use strict';
 
@@ -87,7 +87,7 @@ function bossCircles(creature, seconds, time) {
   creature.y = BOSS_CIRCLE.height + 8 * Math.sin(time * 0.4);
   // Its way goes along the circle: the heading is across the line to the middle
   creature.heading = Math.atan2(-Math.sin(boss.angle), Math.cos(boss.angle));
-  creature.tilt = -0.25;
+  creature.tilt = 0.25;
   const eruption = volcano.userData;
   if (eruption.eruptionLeft > 0) {
     boss.sawEruption = true;

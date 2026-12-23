@@ -17,10 +17,13 @@ is Three.js (`three.js`, copied from animal_valley).
 7. After a change of the island or the caves: `node tools/caves.js` must say ok for every cave.
 8. Code for beginners: meaningful names, short comments in simple English, 2 spaces, at most 100
    characters per line, braces around every if and else.
-9. Figures are merged into skinned meshes (`mergeFigure()` in shapes.js): copy them only with
+9. Figures (figures.js) are built from clay (clay.js) and hard shapes (shapes.js), once fine and once
+   coarse: `build(variant, isNear)` must make the same bones both times. Copy them only with
    `cloneFigure()`, never with `clone()`, or all copies share their bones.
 10. Monsters choose whom to attack with `findEnemy()` or `playerOrPet()` (shots.js) and hit with
     `hitTarget()` (guinea.js): the guinea pigs that follow the player are attacked first.
+11. Shots, bites and the rider use fixed places on the figures (`pointOf()` in lightning.js,
+    `SEAT_HEIGHT` in trex.js): adapt them when a figure changes its shape.
 
 ## As decided by the user
 

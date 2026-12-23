@@ -3,7 +3,7 @@
  * creature walks, hops or flies to and fro, so that one can look at each of them from all sides.
  * Plants, swords and the glass case turn slowly. The creatures of the sea swim in the pool at
  * the end of the path. Every pen has a sign with its number and name. Where the field is comes
- * from island.js (SHOWCASE), the creatures from monsters.js and creatures.js.
+ * from island.js (SHOWCASE), the creatures and how they move from creatures.js.
  */
 'use strict';
 
@@ -15,33 +15,24 @@ const SHOWN_FROM = 50;        // creatures of the field farther from the camera 
 /** Flying creatures fly at this height above the field. */
 const FLIGHT_HEIGHTS = { Flugsaurier: 7, Rumpelvogel: 4, Fledermaus: 2.6, Schmetterling: 1.6 };
 
-/** Length along its way, width and height of a figure, without its shadow. */
-function measureFigure(figure) {
+/** How long or wide a figure is on the ground, in meters. */
+function lengthOfFigure(figure) {
   const box = new THREE.Box3();
-  figure.updateMatrixWorld(true);
-  figure.traverse((part) => {
-    if (part.isMesh && part.name !== 'shadow') {
-      box.expandByObject(part);
+  for (const part of figure.children) {
+    if (part.isSkinnedMesh) {
+      part.geometry.computeBoundingBox();
+      box.union(part.geometry.boundingBox);
     }
-  });
+  }
   const size = box.getSize(new THREE.Vector3());
-  return { length: Math.max(size.x, size.z), width: Math.min(size.x, size.z), height: size.y };
+  return Math.max(size.x, size.z) * figure.scale.x;
 }
 
-/** A creature of the field: the same fields as the creatures of the island (see makeCreatures
-    in creatures.js), and its way to and fro. line: from and to along z, at x = fixed; or along
-    x at z = fixed if isAcross. */
+/** A creature of the field with its way to and fro. line: from and to along z, at x = fixed; or
+    along x at z = fixed if isAcross. */
 function makeParadeCreature(kind, figure, line) {
-  const creature = {
-    kind, figure, parts: [], seed: line.seed, x: 0, y: 0, z: 0, heading: 0,
-    speed: 0, stride: 0, rest: 0, direction: 1, line, along: 0, turning: 0, waited: 0,
-  };
-  figure.traverse((part) => {
-    if (part.userData.motion !== undefined) {
-      creature.parts.push(part);
-    }
-  });
-  return creature;
+  return Object.assign(makeCreature(kind, figure, line.seed),
+    { direction: 1, line, along: 0, turning: 0 });
 }
 
 /** The pens: one for every kind of the land and the air, on both sides of the path. Larger
@@ -52,11 +43,7 @@ function planPens(kinds, buildAll) {
   const firstZ = SHOWCASE.z + SHOWCASE.halfLength - 22;     // the south end, near the start
   for (const kind of kinds) {
     const figures = buildAll(kind);
-    const longest = (kind.size ?? 1) * Math.max(...figures.map((figure) =>
-      measureFigure(figure).length));
-    for (const figure of figures) {
-      figure.scale.setScalar(kind.size ?? 1);
-    }
+    const longest = Math.max(...figures.map(lengthOfFigure));
     const width = clamp(longest * 2.8 + 10, 14, 42);
     const side = filled.west <= filled.east ? 'west' : 'east';
     const from = firstZ - filled[side];
@@ -71,38 +58,70 @@ function besidePath(side, distance) {
   return side === 'west' ? SHOWCASE.x - PATH_HALF - distance : SHOWCASE.x + PATH_HALF + distance;
 }
 
-/** A fence from a to b: posts and two rails. Every 0.6 m it is an obstacle. */
+/** A round post with a slanted top. No two posts have quite the same color, and they do not stand
+    quite straight. */
+function addPost(shapes, x, z, height, radius) {
+  const lean = (seed) => 0.05 * (hash(Math.round(x * 10), Math.round(z * 10), seed) - 0.5);
+  shapes.cylinder(radius * 0.92, radius, height + 0.15, '#a5774a',
+    [x, SHOWCASE.level + height / 2 - 0.075, z], [lean(1), lean(2) * 60, lean(3)], 7);
+  const shade = 0.82 + 7 * Math.abs(lean(4));
+  shapes.tint((px, py, pz, color) => {
+    const isTop = py > SHOWCASE.level + height - 0.02;
+    color.multiplyScalar(isTop ? 1.25 : shade * lerp(0.62, 1, smoothstep(0, 0.3,
+      py - SHOWCASE.level)));
+  });
+}
+
+/** A fence from a to b: posts, and between them two rails of split wood. Every 0.6 m it is an
+    obstacle. */
 function addFence(shapes, obstacleList, [ax, az], [bx, bz], gap = null) {
   const length = Math.hypot(bx - ax, bz - az);
   const posts = Math.max(1, Math.round(length / 2.5));
-  const wood = '#a5774a';
   const isInGap = (part) => gap !== null && Math.abs(part - 0.5) * length < gap / 2;
+  const placeAt = (part) => [lerp(ax, bx, part), lerp(az, bz, part)];
+  // At a gate the posts stand on both sides of the gap
+  const parts = [];
   for (let k = 0; k <= posts; k += 1) {
-    const part = k / posts;
-    if (isInGap(part)) {
-      continue;
-    }
-    const x = lerp(ax, bx, part);
-    const z = lerp(az, bz, part);
-    shapes.box(0.14, FENCE_HEIGHT + 0.1, 0.14, wood, [x, SHOWCASE.level + FENCE_HEIGHT / 2, z]);
+    parts.push(k / posts);
   }
-  const angle = Math.atan2(bx - ax, bz - az);
-  const pieces = gap === null ? [[0, 1]] : [[0, 0.5 - gap / 2 / length], [0.5 + gap / 2 / length,
-    1]];
-  for (const [start, end] of pieces) {
-    const middleX = lerp(ax, bx, (start + end) / 2);
-    const middleZ = lerp(az, bz, (start + end) / 2);
+  const gate = gap === null ? [] : [0.5 - gap / 2 / length, 0.5 + gap / 2 / length];
+  const places = [...parts.filter((part) => !isInGap(part)), ...gate].sort((a, b) => a - b);
+  places.forEach((part, number) => {
+    const [x, z] = placeAt(part);
+    addPost(shapes, x, z, FENCE_HEIGHT + 0.05, 0.075);
+    const next = places[number + 1];
+    if (next === undefined || isInGap((part + next) / 2) || (next - part) * length < 0.3) {
+      return;
+    }
+    const [nextX, nextZ] = placeAt(next);
     for (const height of [0.45, 0.85]) {
-      shapes.box(0.06, 0.1, (end - start) * length, '#c08a55',
-        [middleX, SHOWCASE.level + height, middleZ], [0, angle, 0]);
+      // The rails are a little crooked and reach a little over the posts
+      const up = () => SHOWCASE.level + height + 0.05 * (hash(shapes.list.length, 3, 9) - 0.5);
+      const from = [lerp(x, nextX, -0.04), up(), lerp(z, nextZ, -0.04)];
+      const to = [lerp(x, nextX, 1.04), up() + 0.02, lerp(z, nextZ, 1.04)];
+      addRail(shapes, from, to, 0.055);
     }
-  }
+  });
   for (let along = 0; along <= length; along += 0.6) {
     if (!isInGap(along / length)) {
       obstacleList.push({ x: lerp(ax, bx, along / length), z: lerp(az, bz, along / length),
         radius: 0.12, top: SHOWCASE.level + FENCE_HEIGHT });
     }
   }
+}
+
+/** A rail of split wood from one place to another: six sides, light where it was split. */
+function addRail(shapes, from, to, radius) {
+  const way = new THREE.Vector3(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+  const turn = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(
+    new THREE.Vector3(0, 1, 0), way.clone().normalize()));
+  const middle = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2];
+  shapes.feel = { ...FEELS.wood, pattern: [0, 0, 0, 0.6] };       // the lines run only upright
+  shapes.cylinder(radius * 0.8, radius, way.length(), '#c08a55', middle,
+    [turn.x, turn.y, turn.z], 6);
+  shapes.feel = 'wood';
+  const shade = 0.85 + 0.25 * hash(shapes.list.length, 5, 9);
+  shapes.tint((x, y, z, color) => color.multiplyScalar(shade * (y > middle[1] ? 1.1 : 0.85)));
 }
 
 /** Fences around a pen, with a gate toward the path. */
@@ -202,11 +221,11 @@ function buildShowcase(scene) {
     const figures = [];
     const variants = kind.variants ?? 1;
     for (let variant = 0; variant < variants; variant += 1) {
-      figures.push(kind.build(variant));
+      figures.push(makeFigure(kind, variant));
     }
     return figures;
   };
-  const shapes = new Shapes();
+  const shapes = new Shapes('wood');
   const obstacleList = [];
   const creatureList = [];
   const signs = [];
@@ -218,8 +237,7 @@ function buildShowcase(scene) {
     fencePen(shapes, obstacleList, pen);
     signs.push({ text: pen.kind.name, x: besidePath(pen.side, -0.2), z: (pen.from + pen.to) / 2,
       facing: pen.side === 'west' ? Math.PI / 2 : -Math.PI / 2 });
-    shapes.box(0.12, 1.5, 0.12, '#8a5a32', [besidePath(pen.side, -0.2), SHOWCASE.level + 0.75,
-      (pen.from + pen.to) / 2]);
+    addPost(shapes, besidePath(pen.side, -0.2), (pen.from + pen.to) / 2, 2.2, 0.08);
     pen.figures.forEach((figure, variant) => {
       const middle = Math.min(PEN_DEPTH / 2, pen.longest * 1.1 + 7);
       const distance = middle + (variant - (pen.figures.length - 1) / 2) * Math.max(4,
@@ -228,7 +246,6 @@ function buildShowcase(scene) {
       const line = { fixed: besidePath(pen.side, distance), from: pen.from - margin,
         to: pen.to + margin, seed: random() * 100, height: FLIGHT_HEIGHTS[pen.kind.name] ?? 0,
         waterLevel: null, isAcross: false };
-      group.add(figure);
       creatureList.push(makeParadeCreature(pen.kind, figure, line));
     });
   }
@@ -241,14 +258,12 @@ function buildShowcase(scene) {
     const left = pool.x - pool.halfWidth + number * part;
     signs.push({ text: kind.name, x: left + part / 2, z: pool.z + pool.halfLength + 1.6,
       facing: 0 });
-    shapes.box(0.12, 1.5, 0.12, '#8a5a32', [left + part / 2, SHOWCASE.level + 0.75,
-      pool.z + pool.halfLength + 1.6]);
+    addPost(shapes, left + part / 2, pool.z + pool.halfLength + 1.6, 2.2, 0.08);
     buildAll(kind).forEach((figure, variant, all) => {
       const z = pool.z + (variant - (all.length - 1) / 2) * 5;
       // Along x, from the left to the right end of its part
       const line = { fixed: z, from: left + 3, to: left + part - 3, seed: random() * 100,
         height: 0, waterLevel: pool.level, isAcross: true };
-      group.add(figure);
       creatureList.push(makeParadeCreature(kind, figure, line));
     });
   });
@@ -320,8 +335,8 @@ function moveShowcase(showcase, seconds, time) {
     const middleX = line.isAcross ? middle : line.fixed;
     const middleZ = line.isAcross ? line.fixed : middle;
     const distance = Math.hypot(middleX - camera.position.x, middleZ - camera.position.z);
-    creature.figure.visible = distance < SHOWN_FROM;
-    if (!creature.figure.visible) {
+    if (distance >= SHOWN_FROM) {
+      drawCreature(creature, false, showcase.group, time);
       continue;
     }
     paradeStep(creature, seconds);
@@ -360,6 +375,6 @@ function moveShowcase(showcase, seconds, time) {
     if (kind.way === 'item') {
       creature.y += 1 + 0.15 * Math.sin(time * 2 + creature.seed);
     }
-    animateCreature(creature, time);
+    drawCreature(creature, true, showcase.group, time);
   }
 }

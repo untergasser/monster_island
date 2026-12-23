@@ -235,54 +235,93 @@ const BOTH_SIDES = `
   #include <normal_fragment_begin>
   normal = normalize(vNormal);`;
 
-/** Far away the graphics card uses smaller pictures, in which thin leaves become see-through.
-    This makes them cover again. */
-const KEEP_LEAVES = `
-  #include <map_fragment>
+/** Bark has its spot in the picture below zero, there are no leaves and no gaps. Far away the
+    graphics card uses smaller pictures, in which thin leaves become see-through: this makes them
+    cover again. */
+const LEAVES_OR_BARK = `
+  float isBark = step(plantSpot.y, -0.5);
   #ifdef USE_MAP
     vec2 pixels = vec2(textureSize(map, 0));
     vec2 pixelX = dFdx(vMapUv) * pixels;
     vec2 pixelY = dFdy(vMapUv) * pixels;
     float smaller = 0.5 * log2(max(1.0, max(dot(pixelX, pixelX), dot(pixelY, pixelY))));
-    diffuseColor.a *= 1.0 + 0.3 * smaller;
+    vec4 leaves = texture2D(map, vMapUv);
+    leaves.a *= 1.0 + 0.3 * smaller;
+    diffuseColor *= mix(leaves, vec4(1.0), isBark);
   #endif`;
 
+/** The furrows of the bark are darker, and the light shows them. */
+const SHOW_BARK = `
+  #include <normal_fragment_maps>
+  float bark = dot(texture2D(barkPicture, plantSpot), barkKind);
+  diffuseColor.rgb *= mix(1.0, 0.45 + 0.75 * bark, isBark);
+  float bump = bark * isBark * 0.035;
+  vec3 alongX = dFdx(vViewPosition);
+  vec3 alongY = dFdy(vViewPosition);
+  vec3 sideX = cross(alongY, normal);
+  vec3 sideY = cross(normal, alongX);
+  float area = dot(alongX, sideX);
+  normal = normalize(abs(area) * normal
+    + sign(area) * (dFdx(bump) * sideX + dFdy(bump) * sideY));`;
+
 /** Material for plants. picture: leaves, needles or blades with gaps, or null. sway: how far the
-    wind moves a point, per unit of its height. */
-function makePlantMaterial(picture, sway) {
+    wind moves a point, per unit of its height. bark: the kind of bark, see BARK_KINDS. isSmall:
+    small plants near the ground stand in the shadows of the trees. */
+function makePlantMaterial(picture, sway, bark = 'furrows', isSmall = false) {
   const material = new THREE.MeshLambertMaterial({
     vertexColors: true, map: picture, alphaTest: picture === null ? 0 : 0.5,
     side: THREE.DoubleSide,
   });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.windTime = windTime;
+    shader.uniforms.barkPicture = { value: BARK_PICTURE };
+    shader.uniforms.barkKind = { value: new THREE.Vector4(...BARK_KINDS[bark]) };
+    shader.uniforms.shadePicture = shade.picture;
+    shader.uniforms.shadePlace = shade.place;
     shader.vertexShader = shader.vertexShader
-      .replace('void main() {', 'uniform float windTime;\nvoid main() {')
+      .replace('void main() {', `uniform float windTime;
+        varying vec2 plantSpot;
+        void main() {
+          plantSpot = uv;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
           vec2 spot = instanceMatrix[3].xz;
           float push = sin(windTime * 1.3 + spot.x * 0.21 + spot.y * 0.13 + position.y * 0.5)
             + 0.5 * sin(windTime * 3.1 + spot.x + position.x * 2.0);
           transformed.xz += push * max(position.y, 0.0) * ${sway.toFixed(4)};
+          ${isSmall ? 'vColor.rgb *= mix(vec3(1.0), vec3(0.42, 0.48, 0.6), shadeAt(spot));' : ''}
         #endif`);
+    if (isSmall) {
+      shader.vertexShader = shader.vertexShader.replace('void main() {',
+        `${SHADE_SHADER}\nvoid main() {`);
+    }
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <map_fragment>', KEEP_LEAVES)
-      .replace('#include <normal_fragment_begin>', BOTH_SIDES);
+      .replace('void main() {', `uniform sampler2D barkPicture;
+        uniform vec4 barkKind;
+        varying vec2 plantSpot;
+        void main() {`)
+      .replace('#include <map_fragment>', LEAVES_OR_BARK)
+      .replace('#include <normal_fragment_begin>', BOTH_SIDES)
+      .replace('#include <normal_fragment_maps>', SHOW_BARK);
   };
-  material.customProgramCacheKey = () => `plant ${picture === null} ${sway}`;
+  material.customProgramCacheKey = () => `plant ${picture === null} ${sway} ${isSmall}`;
   return material;
 }
 
 const LEAF_PICTURE = paintLeaves();
 const FROND_PICTURE = paintFrond();
 const LEAF_MATERIAL = makePlantMaterial(LEAF_PICTURE, 0.01);
+const BIRCH_MATERIAL = makePlantMaterial(LEAF_PICTURE, 0.01, 'birch');
+const JUNGLE_MATERIAL = makePlantMaterial(LEAF_PICTURE, 0.01, 'smooth');
 const NEEDLE_MATERIAL = makePlantMaterial(paintNeedles(), 0.006);
 const SKIRT_MATERIAL = makePlantMaterial(paintSkirt(), 0.004);
-const PALM_MATERIAL = makePlantMaterial(FROND_PICTURE, 0.012);
-const FERN_MATERIAL = makePlantMaterial(FROND_PICTURE, 0.06);
-const GRASS_MATERIAL = makePlantMaterial(paintGrass(), 0.12);
-const FLOWER_MATERIAL = makePlantMaterial(null, 0.1);
-const CACTUS_MATERIAL = new THREE.MeshLambertMaterial({ vertexColors: true });
+const PALM_MATERIAL = makePlantMaterial(FROND_PICTURE, 0.012, 'palm');
+const FERN_MATERIAL = makePlantMaterial(FROND_PICTURE, 0.06, 'furrows', true);
+const GRASS_MATERIAL = makePlantMaterial(paintGrass(), 0.12, 'furrows', true);
+const FLOWER_MATERIAL = makePlantMaterial(null, 0.1, 'palm', true);
+const WOOD_MATERIAL = makePlantMaterial(null, 0, 'furrows', true);
+const CACTUS_MATERIAL = new THREE.MeshLambertMaterial({ vertexColors: true,
+  side: THREE.DoubleSide });
 
 
 // ----- Helpers for shapes -----
@@ -291,14 +330,91 @@ const UP = [0, 1, 0];
 const stickTurn = new THREE.Quaternion();
 const stickAngles = new THREE.Euler();
 
-/** Bark with stripes from the bottom to the top: every corner of the trunk a little lighter or
-    darker. */
-function barkColor(color) {
-  const base = new THREE.Color(color);
-  return (x, y, z) => {
-    const side = Math.round((Math.atan2(z, x) + Math.PI) * 3);
-    return base.clone().multiplyScalar(0.75 + 0.4 * hash(side, Math.round(y * 9), 3));
-  };
+/** The rings of a tube through some places [x, y, z, radius]: their middle and radius, the way
+    along the tube, two directions across it, how fast it gets wider, and how far along the tube
+    they are, from 0 to 1. */
+function ringsAlong(path) {
+  const places = path.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+  const last = path.length - 1;
+  const whole = places[last].clone().sub(places[0]).normalize();
+  // A direction that is never along the tube
+  const aside = Math.abs(whole.y) > 0.6 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+  return places.map((middle, number) => {
+    const before = Math.max(0, number - 1);
+    const after = Math.min(last, number + 1);
+    const way = places[after].clone().sub(places[before]);
+    const widening = (path[after][3] - path[before][3]) / way.length();
+    way.normalize();
+    const across = way.clone().cross(aside).normalize();
+    return { middle, radius: path[number][3], way, across, forward: across.clone().cross(way),
+      widening, along: number / last };
+  });
+}
+
+/** A trunk, a branch or a root: a tube with bark through some places [x, y, z, radius]. sides: how
+    many corners it has around it. repeats: how often the picture of the bark fits around it.
+    roots: at its foot it spreads into so many roots. color: a color, or a function of the normal
+    and the place along the tube, from 0 to 1. */
+function addTrunk(surface, path, sides, color, repeats = 2, roots = 0) {
+  const plain = typeof color === 'function' ? null : new THREE.Color(color);
+  const normal = new THREE.Vector3();
+  const place = new THREE.Vector3();
+  let bark = -1;                          // where in the picture of the bark, downward
+  let previous = null;
+  ringsAlong(path).forEach(({ middle, radius, way, across, forward, widening, along }, number) => {
+    if (number > 0) {
+      const length = middle.distanceTo(new THREE.Vector3(...path[number - 1]));
+      bark -= (repeats * length) / (2 * Math.PI * Math.max(radius, path[number - 1][3]));
+    }
+    const spread = roots > 0 ? Math.max(0, 0.45 - 0.22 * number) : 0;
+    const ring = [];
+    for (let side = 0; side <= sides; side += 1) {
+      const angle = (side / sides) * Math.PI * 2;
+      normal.copy(across).multiplyScalar(Math.cos(angle)).addScaledVector(forward, Math.sin(angle));
+      place.copy(middle).addScaledVector(normal, radius * (1 + spread * Math.cos(angle * roots)));
+      normal.addScaledVector(way, -widening).normalize();
+      ring.push(surface.addPoint(place.toArray(), normal.toArray(), plain ?? color(normal, along),
+        [(side / sides) * repeats, bark]));
+    }
+    if (previous !== null) {
+      for (let side = 0; side < sides; side += 1) {
+        surface.addSquare(previous[side], previous[side + 1], ring[side + 1], ring[side]);
+      }
+    }
+    previous = ring;
+  });
+}
+
+/** The cut end of a trunk: light wood with rings, one for every few years. */
+function addCutWood(surface, [x, y, z], radius, sides, facing) {
+  const out = new THREE.Vector3(...facing);
+  const across = new THREE.Vector3(out.y, out.z, out.x).cross(out).normalize();
+  const forward = across.clone().cross(out);
+  const dark = new THREE.Color('#a9793f');
+  const light = new THREE.Color('#e0bd84');
+  let previous = null;
+  for (const [part, isDark] of [[0.12, true], [0.3, false], [0.42, true], [0.62, false],
+    [0.74, true], [0.95, false], [1, true]]) {
+    const ring = [];
+    for (let side = 0; side < sides; side += 1) {
+      const angle = (side / sides) * Math.PI * 2;
+      const wide = radius * part * (1 + 0.05 * Math.sin(angle * 3 + part * 4));
+      ring.push(surface.addPoint([
+        x + (across.x * Math.cos(angle) + forward.x * Math.sin(angle)) * wide,
+        y + (across.y * Math.cos(angle) + forward.y * Math.sin(angle)) * wide,
+        z + (across.z * Math.cos(angle) + forward.z * Math.sin(angle)) * wide,
+      ], facing, isDark ? dark : light, SOLID));
+    }
+    for (let side = 0; side < sides; side += 1) {
+      const next = (side + 1) % sides;
+      if (previous === null) {
+        surface.addTriangle(ring[0], ring[side], ring[next]);
+      } else {
+        surface.addSquare(previous[side], ring[side], ring[next], previous[next]);
+      }
+    }
+    previous = ring;
+  }
 }
 
 /** A round stick from one point to another, for trunks, branches and stems. */
@@ -352,30 +468,35 @@ function addTwigs(surface, balls, count, size, darkColor, lightColor, seed) {
 }
 
 /** A frond that rises from the middle and bends down: a band of squares with the frond picture.
-    direction: angle around the plant. length and width in meters. rise and droop shape the bow. */
-function addFrond(surface, start, direction, length, width, rise, droop, colors, segments) {
+    direction: angle around the plant. length and width in meters. rise and droop shape the bow.
+    isFolded: its leaflets hang down on both sides like a roof. */
+function addFrond(surface, start, direction, length, width, rise, droop, colors, segments,
+  isFolded = false) {
   const [dark, light] = colors.map((color) => new THREE.Color(color));
   const outX = Math.cos(direction);
   const outZ = Math.sin(direction);
+  const edges = isFolded ? [-1, 0, 1] : [-1, 1];
   let previous = null;
   for (let step = 0; step <= segments; step += 1) {
     const along = step / segments;
     const out = along * length;
     const up = rise * along * length - droop * along * along * length;
     const color = dark.clone().lerp(light, 0.3 + 0.7 * along);
-    const pair = [-1, 1].map((edge) => {
-      const sideways = edge * width * 0.5;
-      // The leaflets hang down a little on both sides, like a roof
+    const row = edges.map((edge) => {
+      const sideways = edge * width * (isFolded ? 0.42 : 0.5);
       const place = [start[0] + outX * out - outZ * sideways,
-        start[1] + up - Math.abs(sideways) * 0.35,
+        start[1] + up - Math.abs(sideways) * (isFolded ? 0.75 : 0.35),
         start[2] + outZ * out + outX * sideways];
-      return surface.addPoint(place, [outX * 0.3, 1, outZ * 0.3], color,
-        [ABOVE_SOLID + along * (1 - ABOVE_SOLID), 0.51 + edge * 0.49]);
+      const aside = isFolded ? edge * 0.7 : 0;
+      return surface.addPoint(place, [outX * 0.3 - outZ * aside, 1, outZ * 0.3 + outX * aside],
+        color, [ABOVE_SOLID + along * (1 - ABOVE_SOLID), 0.51 + edge * 0.49]);
     });
     if (previous !== null) {
-      surface.addSquare(previous[0], pair[0], pair[1], previous[1]);
+      for (let k = 0; k < edges.length - 1; k += 1) {
+        surface.addSquare(previous[k], row[k], row[k + 1], previous[k + 1]);
+      }
     }
-    previous = pair;
+    previous = row;
   }
 }
 
@@ -393,8 +514,8 @@ function buildSpruce(snow = 0) {
   const surface = new Surface();
   const dark = new THREE.Color('#1f4d2b');
   const light = new THREE.Color('#7fb85c');
-  surface.addShape(new THREE.CylinderGeometry(0.4, 1, 1, 6, 1, true), barkColor('#5b4636'), SOLID,
-    [0, 0.46, 0], [0.02, 0.95, 0.02]);
+  addTrunk(surface, [[0, -0.03, 0, 0.034], [0, 0.012, 0, 0.022], [0, 0.07, 0, 0.018],
+    [0, 0.4, 0, 0.012], [0, 0.95, 0, 0.003]], 8, '#8a6c55', 2, 5);
   surface.addShape(new THREE.ConeGeometry(1, 1, 8, 1, true), '#356638', SOLID, [0, 0.52, 0],
     [0.075, 0.8, 0.075]);
   const outward = new THREE.Vector3();
@@ -433,32 +554,31 @@ function buildSpruce(snow = 0) {
   return surface.finish();
 }
 
-/** A spruce of height 1 for far away: skirts of hanging twigs, one above the other. */
-function buildFarSpruce(snow = 0) {
-  const SKIRTS = 5;
-  const SIDES = 6;
+/** A spruce of height 1 for far away: skirts of hanging twigs, one above the other. skirts,
+    sides: how many, fewer for the distance. */
+function buildFarSpruce(snow = 0, skirts = 5, sides = 6) {
   const random = createRandom(5);
   const surface = new Surface();
   const tips = new THREE.Color('#6aa64f').lerp(SNOW_WHITE, snow * 0.75);
   const inner = new THREE.Color('#23492b');
   surface.addShape(new THREE.CylinderGeometry(0.4, 1, 1, 3, 1, true), '#5b4534', SOLID,
     [0, 0.11, 0], [0.025, 0.26, 0.025]);
-  for (let skirt = 0; skirt < SKIRTS; skirt += 1) {
-    const part = skirt / SKIRTS;
+  for (let skirt = 0; skirt < skirts; skirt += 1) {
+    const part = skirt / skirts;
     const bottom = 0.05 + 0.83 * part ** 0.9;
     const radius = 0.22 * (1 - part) ** 0.85 + 0.02;
     const top = Math.min(1, bottom + 0.33);
     const shift = random();
     const turn = 0.5 * (skirt % 2);
-    for (let side = 0; side < SIDES; side += 1) {
+    for (let side = 0; side < sides; side += 1) {
       // Every side is a triangle of its own, so that the picture runs around the tree
       const corner = (number) => {
-        const angle = ((number % SIDES) / SIDES + turn) * Math.PI * 2;
+        const angle = ((number % sides) / sides + turn) * Math.PI * 2;
         return surface.addPoint([Math.cos(angle) * radius, bottom, Math.sin(angle) * radius],
           [Math.cos(angle) * 0.8, 0.6, Math.sin(angle) * 0.8], tips,
           [shift + number * 0.5, ABOVE_SOLID]);
       };
-      const middle = ((side + 0.5) / SIDES + turn) * Math.PI * 2;
+      const middle = ((side + 0.5) / sides + turn) * Math.PI * 2;
       const apex = surface.addPoint([0, top, 0],
         [Math.cos(middle) * 0.5, 0.8, Math.sin(middle) * 0.5], inner,
         [shift + (side + 0.5) * 0.5, 1]);
@@ -468,247 +588,355 @@ function buildFarSpruce(snow = 0) {
   return surface.finish();
 }
 
+/** How detailed a tree is: DISTANT for the haze far away, FAR, and NEAR for around the player. */
+const DISTANT = 0;
+const FAR = 1;
+const NEAR = 2;
+
+/** The crown of a leafy tree: a dark ball inside, around it pictures of twigs in some balls. */
+function addCrown(surface, inner, balls, { twigs, size, dark, light, seed }) {
+  const [x, y, z, wide, tall] = inner;
+  surface.addShape(new THREE.IcosahedronGeometry(1, 0), new THREE.Color(dark).lerp(
+    new THREE.Color(light), 0.2), SOLID, [x, y, z], [wide, tall, wide]);
+  addTwigs(surface, balls, twigs, size, dark, light, seed);
+}
+
 /** A leafy tree of height 1: a trunk with branches and a round crown of leafy twigs. Near the
     player it has many small twigs, far away a few large ones. */
-function buildLeafTree(isNear) {
+function buildLeafTree(level) {
   const surface = new Surface();
-  const bark = barkColor('#5e4b3c');
-  surface.addShape(new THREE.CylinderGeometry(0.6, 1, 1, isNear ? 7 : 4, 1, true), bark, SOLID,
-    [0, 0.3, 0], [0.035, 0.6, 0.035]);
+  const bark = '#94775e';
   const crown = [
     [0, 0.68, 0, 0.21], [0.16, 0.6, 0.04, 0.16], [-0.14, 0.62, 0.08, 0.16],
     [-0.03, 0.6, -0.15, 0.16], [0.04, 0.83, 0.02, 0.15], [0.09, 0.5, -0.1, 0.13],
     [-0.1, 0.5, -0.05, 0.13],
   ];
-  if (isNear) {
-    for (const [x, y, z] of crown.slice(1, 5)) {
-      addStick(surface, [0, 0.42, 0], [x * 0.8, y, z * 0.8], 0.016, bark, 4, 0.006);
+  if (level === NEAR) {
+    addTrunk(surface, [[0, -0.03, 0, 0.066], [0, 0.015, 0, 0.044], [0.003, 0.07, 0, 0.034],
+      [0.006, 0.22, 0.004, 0.029], [0, 0.42, 0, 0.022], [0.01, 0.66, 0, 0.01]], 10, bark, 3, 5);
+    for (const [x, y, z] of crown.slice(1)) {
+      const start = 0.25 + 0.2 * Math.abs(x);
+      addTrunk(surface, [[0, start, 0, 0.015], [x * 0.45, lerp(start, y, 0.55), z * 0.45, 0.01],
+        [x * 0.9, y, z * 0.9, 0.004]], 5, bark, 1);
     }
+  } else {
+    addTrunk(surface, [[0, -0.02, 0, 0.045], [0, 0.6, 0, 0.025]], level === FAR ? 4 : 3, bark);
   }
-  surface.addShape(new THREE.IcosahedronGeometry(1, isNear ? 1 : 0), '#3d6a2e', SOLID,
-    [0, 0.65, 0], [0.15, 0.13, 0.15]);
-  addTwigs(surface, crown, isNear ? 130 : 24, isNear ? 0.085 : 0.16, '#2c6326', '#a3d65e', 11);
+  addCrown(surface, [0, 0.65, 0, 0.15, 0.13], crown, { twigs: [8, 22, 130][level],
+    size: [0.24, 0.165, 0.085][level], dark: '#2c6326', light: '#a3d65e', seed: 11 });
   return surface.finish();
 }
 
 /** A birch of height 1: a slim white trunk with black marks and a light green crown. */
-function buildBirch(isNear) {
+function buildBirch(level) {
   const surface = new Surface();
-  const white = new THREE.Color('#f1eee4');
-  const mark = new THREE.Color('#33302c');
-  const trunk = new THREE.CylinderGeometry(0.65, 1, 1, isNear ? 6 : 4, isNear ? 10 : 1, true);
-  const barkColor = (x, y, z) => {
-    if (!isNear || y < 0.03) {
-      return white;
-    }
-    const band = Math.round(y * 50);
-    const side = Math.round((Math.atan2(z, x) + Math.PI) * 2);
-    return hash(band, side, 7) < 0.3 ? mark : white;
-  };
-  surface.addShape(trunk, barkColor, SOLID, [0, 0.4, 0], [0.022, 0.8, 0.022]);
+  const bark = '#fffcf2';
   const crown = [
     [0, 0.72, 0, 0.16], [0.1, 0.6, 0.04, 0.14], [-0.09, 0.58, 0.06, 0.14],
     [0, 0.55, -0.1, 0.14], [0.02, 0.87, 0, 0.11], [0.07, 0.45, 0.04, 0.11],
     [-0.06, 0.44, -0.05, 0.11],
   ];
-  addTwigs(surface, crown, isNear ? 125 : 24, isNear ? 0.065 : 0.12, '#4a7a2a', '#cfe683', 13);
+  if (level === NEAR) {
+    addTrunk(surface, [[0, -0.03, 0, 0.032], [0, 0.012, 0, 0.022], [0.004, 0.15, 0.002, 0.018],
+      [-0.004, 0.4, 0.004, 0.014], [0.006, 0.66, 0, 0.009], [0.01, 0.9, 0, 0.003]], 8, bark, 1, 4);
+    for (const [x, y, z] of crown.slice(1)) {
+      addTrunk(surface, [[0, y - 0.16, 0, 0.006], [x * 0.9, y + 0.02, z * 0.9, 0.002]], 4, bark, 1);
+    }
+  } else {
+    addTrunk(surface, [[0, -0.02, 0, 0.022], [0, 0.8, 0, 0.012]], 3, bark, 1);
+  }
+  addCrown(surface, [0, 0.66, 0, 0.09, 0.17], crown, { twigs: [8, 22, 125][level],
+    size: [0.19, 0.125, 0.065][level], dark: '#4a7a2a', light: '#cfe683', seed: 13 });
   return surface.finish();
 }
 
-/** A palm, in meters: a bent trunk of rings, hanging fronds and coconuts. */
-function buildPalm(isNear) {
+/** A palm, in meters: a bent trunk with the scars of old fronds, green fronds that hang down in
+    a bow, a few dry ones below them, and coconuts. */
+function buildPalm(level) {
   const surface = new Surface();
-  const path = new THREE.CatmullRomCurve3([[0, 0, 0], [0.3, 2.4, 0], [1.0, 4.9, 0],
+  const curve = new THREE.CatmullRomCurve3([[0, -0.3, 0], [0.3, 2.4, 0], [1.0, 4.9, 0],
     [2.0, 7.0, 0]].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
-  const rings = isNear ? 12 : 4;
-  const light = new THREE.Color('#b08458');
-  const dark = new THREE.Color('#7d5634');
-  for (let ring = 0; ring < rings; ring += 1) {
-    // Every ring is a short cone, a little wider at its top, like the scales of a palm
-    const from = path.getPoint(ring / rings).toArray();
-    const to = path.getPoint((ring + 1) / rings).toArray();
-    const radius = lerp(0.3, 0.17, ring / rings);
-    addStick(surface, from, to, radius * 0.85, ring % 2 === 0 ? light : dark, isNear ? 7 : 4,
-      radius);
+  const isNear = level === NEAR;
+  const rings = isNear ? 9 : 3;
+  const path = [];
+  for (let ring = 0; ring <= rings; ring += 1) {
+    const part = ring / rings;
+    const foot = 0.16 * (1 - part) ** 8;                  // a little thicker at the ground
+    path.push([...curve.getPoint(part).toArray(), lerp(0.24, 0.16, part) + foot]);
   }
-  const top = path.getPoint(1).toArray();
-  const fronds = isNear ? 9 : 6;
+  addTrunk(surface, path, isNear ? 9 : 4, '#c39b72', 1);
+  const top = curve.getPoint(1).toArray();
+  if (isNear) {
+    // The bulb out of which the fronds grow, dry fronds and coconuts
+    addTrunk(surface, [[top[0] - 0.1, top[1] - 0.45, top[2], 0.17],
+      [top[0] - 0.03, top[1] - 0.15, top[2], 0.27], [top[0] + 0.03, top[1] + 0.12, top[2], 0.2],
+      [top[0] + 0.06, top[1] + 0.35, top[2], 0.03]], 8, '#8b6a45', 1);
+    for (let frond = 0; frond < 4; frond += 1) {
+      addFrond(surface, [top[0], top[1] - 0.15, top[2]], frond * 1.6 + 0.9, 2.3, 1.3, -0.35, 0.95,
+        ['#7a5c30', '#c2a062'], 3, true);
+    }
+    for (const [x, z] of [[0.3, 0.1], [-0.12, 0.3], [0.02, -0.3], [-0.3, -0.08]]) {
+      surface.addShape(new THREE.IcosahedronGeometry(0.17, 1), '#6b4423', SOLID,
+        [top[0] + x, top[1] - 0.32, top[2] + z], [1, 1.2, 1]);
+    }
+  }
+  const fronds = [6, 7, 12][level];
   for (let frond = 0; frond < fronds; frond += 1) {
     const direction = (frond / fronds) * Math.PI * 2 + 0.3;
-    addFrond(surface, top, direction, 3.6, 1.7, 0.55, 1.25, ['#2f7a2a', '#8fd055'],
-      isNear ? 5 : 2);
-  }
-  if (isNear) {
-    for (const [x, z] of [[0.25, 0.1], [-0.1, 0.25], [0, -0.25]]) {
-      surface.addShape(new THREE.IcosahedronGeometry(0.2, 1), '#6b4423', SOLID,
-        [top[0] + x, top[1] - 0.3, top[2] + z]);
-    }
+    // Every second one stands more upright
+    const isInner = isNear && frond % 2 === 1;
+    addFrond(surface, top, direction, isInner ? 3.1 : 3.7, 1.75, isInner ? 0.95 : 0.5,
+      isInner ? 1.35 : 1.2, ['#2f7a2a', '#8fd055'], isNear ? 5 : 2, isNear);
   }
   return surface.finish();
 }
 
 /** A bush, in meters: a dark ball inside and leafy twigs around it. */
-function buildBush(isNear) {
+function buildBush(level) {
   const surface = new Surface();
-  surface.addShape(new THREE.IcosahedronGeometry(1, isNear ? 1 : 0), '#3a6a2c', SOLID,
-    [0, 0.5, 0], [0.62, 0.42, 0.62]);
   const balls = [
     [0, 0.9, 0, 0.75], [0.7, 0.55, 0.25, 0.55], [-0.6, 0.6, 0.5, 0.55], [-0.5, 0.5, -0.6, 0.6],
     [0.4, 0.5, -0.7, 0.55], [0.25, 0.45, 0.75, 0.5], [0, 0.35, 0, 1.0],
   ];
-  addTwigs(surface, balls, isNear ? 100 : 20, isNear ? 0.42 : 0.75, '#2b6226', '#a8d862', 17);
+  addCrown(surface, [0, 0.5, 0, 0.62, 0.42], balls, { twigs: [7, 17, 100][level],
+    size: [0.95, 0.8, 0.42][level], dark: '#2b6226', light: '#a8d862', seed: 17 });
   return surface.finish();
 }
 
-
-/** A trunk that grows straight up, with long leaves of a big crown at its top: a tree of the
-    jungle, of height 1. Thin roots like boards hold it at the bottom, lianas hang from the crown.
-    Near the player it has many small twigs, far away a few large ones. */
-function buildJungleTree(isNear) {
-  const surface = new Surface();
-  const bark = barkColor('#7a6a55');
-  surface.addShape(new THREE.CylinderGeometry(0.6, 1, 1, isNear ? 8 : 4, 1, true), bark, SOLID,
-    [0, 0.37, 0], [0.022, 0.74, 0.022]);
-  if (isNear) {
-    // Board roots: narrow wedges from the trunk down to the ground
-    const root = new THREE.Color('#76644f');
-    for (let number = 0; number < 5; number += 1) {
-      const angle = (number / 5) * Math.PI * 2 + 0.4;
-      const outX = Math.cos(angle);
-      const outZ = Math.sin(angle);
-      const sideX = -outZ * 0.006;
-      const sideZ = outX * 0.006;
-      const top = surface.addPoint([outX * 0.012, 0.06, outZ * 0.012], [outX, 0.5, outZ], root,
-        SOLID);
-      const foot = [outX * 0.07, -0.005, outZ * 0.07];
-      const left = surface.addPoint([foot[0] + sideX, foot[1], foot[2] + sideZ],
-        [outX + sideX * 100, 0.3, outZ + sideZ * 100], root, SOLID);
-      const right = surface.addPoint([foot[0] - sideX, foot[1], foot[2] - sideZ],
-        [outX - sideX * 100, 0.3, outZ - sideZ * 100], root, SOLID);
-      const inner = surface.addPoint([outX * 0.012, -0.005, outZ * 0.012], [outX, 0, outZ],
-        root, SOLID);
-      surface.addTriangle(top, left, right);
-      surface.addTriangle(top, inner, left);
-      surface.addTriangle(top, right, inner);
-    }
-    // Branches that carry the crown
-    for (let branch = 0; branch < 5; branch += 1) {
-      const angle = (branch / 5) * Math.PI * 2 + 1.1;
-      addStick(surface, [0, 0.66, 0], [Math.cos(angle) * 0.2, 0.8, Math.sin(angle) * 0.2],
-        0.012, bark, 4, 0.006);
-    }
-    // Lianas: thin dark green ropes from the crown down
-    const liana = new THREE.Color('#3f5f26');
-    for (const [x, z, bottom] of [[0.16, 0.05, 0.25], [-0.12, 0.13, 0.4], [0.02, -0.18, 0.15]]) {
-      addStick(surface, [x, 0.78, z], [x * 0.8, (0.78 + bottom) / 2, z * 0.8 + 0.01], 0.004,
-        liana, 3);
-      addStick(surface, [x * 0.8, (0.78 + bottom) / 2, z * 0.8 + 0.01], [x * 0.7, bottom, z * 0.7],
-        0.004, liana, 3);
+/** A root like a standing board, from the trunk down to the ground, as many trees of the jungle
+    have them. length: how far it reaches, height: where it leaves the trunk. */
+function addBoardRoot(surface, angle, length, height, color) {
+  const STEPS = 4;
+  const outX = Math.cos(angle);
+  const outZ = Math.sin(angle);
+  const tint = new THREE.Color(color);
+  for (const side of [-1, 1]) {
+    const normal = [-outZ * side + outX * 0.2, 0.35, outX * side + outZ * 0.2];
+    let previous = null;
+    for (let step = 0; step <= STEPS; step += 1) {
+      const part = step / STEPS;
+      const out = lerp(0.012, length, part);
+      const thick = lerp(0.006, 0.002, part) * side;
+      const top = height * (1 - part) ** 2.4;
+      const point = (y, wide) => surface.addPoint(
+        [outX * out - outZ * wide, y, outZ * out + outX * wide], normal, tint,
+        [part * 0.7, -1 - y * 9]);
+      const pair = [point(top, 0), point(-0.01, thick * 1.8)];
+      if (previous !== null) {
+        surface.addSquare(previous[0], pair[0], pair[1], previous[1]);
+      }
+      previous = pair;
     }
   }
-  // A wide, flat crown: many leafy twigs in flat balls around the top
+}
+
+/** A trunk that grows straight up, with branches and a wide flat crown at its top: a tree of the
+    jungle, of height 1. Roots like boards hold it at the bottom, lianas hang from the crown. */
+function buildJungleTree(level) {
+  const surface = new Surface();
+  const bark = '#b7a78c';
   const crown = [
     [0, 0.82, 0, 0.13], [0.15, 0.79, 0.06, 0.11], [-0.14, 0.8, 0.08, 0.11],
     [-0.05, 0.79, -0.16, 0.11], [0.1, 0.78, -0.12, 0.1], [0.02, 0.88, 0.02, 0.09],
   ];
-  surface.addShape(new THREE.IcosahedronGeometry(1, isNear ? 1 : 0), '#2f5a22', SOLID,
-    [0, 0.8, 0], [0.2, 0.06, 0.2]);
-  addTwigs(surface, crown, isNear ? 150 : 26, isNear ? 0.07 : 0.13, '#1f5a1c', '#8fca4e', 19);
+  if (level === NEAR) {
+    addTrunk(surface, [[0, -0.02, 0, 0.026], [0, 0.05, 0, 0.022], [0.003, 0.2, 0.002, 0.019],
+      [-0.002, 0.45, 0.003, 0.017], [0, 0.68, 0, 0.014], [0, 0.82, 0, 0.006]], 9, bark, 2);
+    for (let root = 0; root < 6; root += 1) {
+      addBoardRoot(surface, (root / 6) * Math.PI * 2 + 0.4 * hash(root, 0, 5),
+        0.06 + 0.035 * hash(root, 1, 5), 0.07 + 0.06 * hash(root, 2, 5), bark);
+    }
+    for (const [x, y, z] of crown.slice(1)) {
+      addTrunk(surface, [[0, 0.62, 0, 0.011], [x * 0.5, 0.71, z * 0.5, 0.007],
+        [x * 0.95, y, z * 0.95, 0.003]], 5, bark, 1);
+    }
+    // Lianas: green ropes that hang in a bow from the branches
+    for (const [x, z, bottom] of [[0.16, 0.05, 0.25], [-0.12, 0.13, 0.4], [0.02, -0.18, 0.15],
+      [0.09, -0.08, 0.33]]) {
+      addTrunk(surface, [[x, 0.78, z, 0.003], [x * 0.86 + 0.01, 0.6, z * 0.86, 0.003],
+        [x * 0.8, (0.6 + bottom) / 2, z * 0.8 + 0.012, 0.003], [x * 0.74, bottom, z * 0.74, 0.002]],
+      3, '#6f8f3c', 1);
+    }
+  } else {
+    addTrunk(surface, [[0, -0.01, 0, 0.024], [0, 0.76, 0, 0.014]], level === FAR ? 4 : 3, bark);
+  }
+  addCrown(surface, [0, 0.8, 0, 0.2, 0.06], crown, { twigs: [9, 24, 150][level],
+    size: [0.19, 0.135, 0.07][level], dark: '#1f5a1c', light: '#8fca4e', seed: 19 });
   return surface.finish();
 }
 
-/** A ribbed column of a cactus from y = 0 to height, with a round top. */
-function addCactusColumn(surface, place, radius, height, color, ribs = 10) {
-  const shape = new THREE.CylinderGeometry(radius, radius * 1.05, height, ribs * 2, 4, true);
-  const points = shape.attributes.position;
-  for (let i = 0; i < points.count; i += 1) {
-    const x = points.getX(i);
-    const z = points.getZ(i);
-    const around = Math.atan2(z, x);
-    const rib = 1 + 0.1 * Math.cos(around * ribs);           // the ribs stand out
-    points.setXYZ(i, x * rib, points.getY(i), z * rib);
+
+// ----- Cacti -----
+
+const SPINE_COLOR = new THREE.Color('#f6ecc8');
+
+/** A tube with ribs and a round end through some places [x, y, z, radius]: a cactus or one of its
+    arms. */
+function addRibbedTube(surface, path, ribs, color) {
+  const normal = new THREE.Vector3();
+  const place = new THREE.Vector3();
+  const mixed = new THREE.Color();
+  let previous = null;
+  for (const { middle, radius, way, across, forward, widening, along } of ringsAlong(path)) {
+    const ring = [];
+    for (let side = 0; side < ribs * 2; side += 1) {
+      const angle = (side / ribs) * Math.PI;
+      const isRib = side % 2 === 0;
+      normal.copy(across).multiplyScalar(Math.cos(angle)).addScaledVector(forward, Math.sin(angle));
+      place.copy(middle).addScaledVector(normal, radius * (isRib ? 1.13 : 0.87));
+      normal.addScaledVector(way, -widening).normalize();
+      mixed.set(color).multiplyScalar((isRib ? 1.15 : 0.62) * lerp(0.85, 1.08, along));
+      ring.push(surface.addPoint(place.toArray(), normal.toArray(), mixed, SOLID));
+    }
+    if (previous !== null) {
+      for (let side = 0; side < ring.length; side += 1) {
+        const next = (side + 1) % ring.length;
+        surface.addSquare(previous[side], previous[next], ring[next], ring[side]);
+      }
+    }
+    previous = ring;
   }
-  shape.computeVertexNormals();
-  const green = new THREE.Color(color);
-  const ribColor = (x, y, z) => green.clone().multiplyScalar(
-    0.85 + 0.25 * Math.cos(Math.atan2(z - place[2], x - place[0]) * ribs));
-  surface.addShape(shape, ribColor, SOLID, [place[0], place[1] + height / 2, place[2]]);
-  const top = new THREE.SphereGeometry(radius * 1.05, ribs * 2, 5, 0, Math.PI * 2, 0, Math.PI / 2);
-  surface.addShape(top, ribColor, SOLID, [place[0], place[1] + height, place[2]], [1, 0.8, 1]);
 }
 
-/** A tall cactus with arms (saguaro), of height 1. Far away it is made of a few corners. */
-function buildCactus(isNear) {
-  const surface = new Surface();
-  const green = '#5e8c3c';
-  if (!isNear) {
-    addStick(surface, [0, -0.02, 0], [0, 0.95, 0], 0.075, green, 5, 0.06);
-    for (const [angle, low, out, up] of [[0.3, 0.38, 0.15, 0.24], [3.5, 0.5, 0.13, 0.2]]) {
-      const x = Math.cos(angle) * out;
-      const z = Math.sin(angle) * out;
-      addStick(surface, [0, low, 0], [x, low + 0.04, z], 0.05, green, 4);
-      addStick(surface, [x, low + 0.04, z], [x, low + 0.04 + up, z], 0.05, green, 4, 0.04);
+/** Tufts of spines on the ribs of such a tube, one every gap: two thin triangles each, which
+    point outward, up and down. */
+function addSpines(surface, path, ribs, length, gap) {
+  const rings = ringsAlong(path);
+  const normal = new THREE.Vector3();
+  for (let number = 1; number < rings.length - 1; number += 1) {
+    const from = rings[number - 1];
+    const to = rings[number];
+    const count = Math.max(1, Math.round(from.middle.distanceTo(to.middle) / gap));
+    for (let k = 0; k < count; k += 1) {
+      const middle = from.middle.clone().lerp(to.middle, (k + 0.5) / count);
+      const radius = lerp(from.radius, to.radius, (k + 0.5) / count) * 1.12;
+      for (let rib = 0; rib < ribs; rib += 1) {
+        const angle = (rib / ribs) * Math.PI * 2;
+        normal.copy(to.across).multiplyScalar(Math.cos(angle))
+          .addScaledVector(to.forward, Math.sin(angle));
+        for (const lean of [-0.6, 0.6]) {
+          const point = (out, up) => surface.addPoint(middle.clone().addScaledVector(normal,
+            radius + out).addScaledVector(to.way, up).toArray(), normal.toArray(), SPINE_COLOR,
+          SOLID);
+          surface.addTriangle(point(0, -length * 0.13), point(0, length * 0.13),
+            point(length, lean * length));
+        }
+      }
     }
-    return surface.finish();
   }
-  const ribs = 10;
-  addCactusColumn(surface, [0, -0.02, 0], 0.075, 0.9, green, ribs);
-  // Arms: out to the side, then up
-  for (const [angle, low, out, up] of [[0.3, 0.38, 0.15, 0.24], [3.5, 0.5, 0.13, 0.2]]) {
+}
+
+/** The arms of the tall cactus: direction, where they leave the trunk, how far out they reach and
+    how high they grow. */
+const CACTUS_ARMS = [[0.3, 0.36, 0.17, 0.3], [3.5, 0.48, 0.15, 0.24]];
+
+/** A tall cactus with arms (saguaro), of height 1. Far away it has a few corners only. */
+function buildCactus(level) {
+  const surface = new Surface();
+  const green = '#6d9a49';
+  const isNear = level === NEAR;
+  const trunk = [[0, -0.1, 0, 0.062], [0, 0.08, 0, 0.073], [0, 0.4, 0, 0.08], [0, 0.7, 0, 0.074],
+    [0, 0.86, 0, 0.064], [0, 0.93, 0, 0.044], [0, 0.965, 0, 0.004]];
+  if (isNear) {
+    addRibbedTube(surface, trunk, 12, green);
+    addSpines(surface, trunk, 12, 0.017, 0.062);
+  } else {
+    addRibbedTube(surface, [trunk[0], trunk[2], trunk[4], trunk[6]], 3, green);
+  }
+  for (const [angle, low, out, tall] of CACTUS_ARMS) {
     const x = Math.cos(angle);
     const z = Math.sin(angle);
-    addStick(surface, [x * 0.04, low, z * 0.04], [x * out, low + 0.04, z * out], 0.05,
-      green, 8);
-    surface.addShape(new THREE.SphereGeometry(0.05, 8, 6), green, SOLID,
-      [x * out, low + 0.04, z * out]);
-    addCactusColumn(surface, [x * out, low + 0.04, z * out], 0.05, up, green, ribs);
+    // Out to the side, in a bow, then up
+    const at = (far, up, radius) => [x * far, low + up, z * far, radius];
+    const arm = [at(0.05, 0, 0.036), at(out * 0.75, 0.015, 0.044), at(out, 0.07, 0.048),
+      at(out * 1.03, tall * 0.6, 0.047), at(out * 1.03, tall * 0.92, 0.034),
+      at(out * 1.03, tall, 0.003)];
+    if (isNear) {
+      addRibbedTube(surface, arm, 9, green);
+      addSpines(surface, arm, 9, 0.014, 0.05);
+    } else {
+      addRibbedTube(surface, [arm[0], arm[2], arm[3], arm[5]], 2, green);
+    }
   }
-  // White flowers on the top
-  for (let k = 0; k < 3; k += 1) {
-    const angle = k * 2.1;
-    surface.addShape(new THREE.IcosahedronGeometry(0.018, 0), '#fff4e0', SOLID,
-      [Math.cos(angle) * 0.04, 0.95, Math.sin(angle) * 0.04]);
+  if (isNear) {
+    for (let k = 0; k < 4; k += 1) {                          // white flowers around the top
+      const angle = k * 1.6;
+      addBlossom(surface, [Math.cos(angle) * 0.045, 0.95, Math.sin(angle) * 0.045], 7, 0.024, 0.4,
+        0.008, '#fff6e6', '#f3c33c');
+    }
   }
   return surface.finish();
 }
 
-/** Small cacti, in meters: a round barrel cactus and a prickly pear with flat pads. */
+/** Small cacti, in meters: a round barrel cactus with a flower and a prickly pear with flat
+    pads and red fruits. */
 function buildSmallCacti() {
   const surface = new Surface();
-  addCactusColumn(surface, [0, -0.05, 0], 0.22, 0.25, '#4f8a3a', 12);
-  surface.addShape(new THREE.IcosahedronGeometry(0.04, 0), '#ff6f8f', SOLID, [0, 0.42, 0]);
-  const pads = [[0.55, 0.25, 0, 0, 0.2], [0.68, 0.55, 0.05, 0.5, 0.16], [0.42, 0.52, -0.06, -0.4,
-    0.15], [0.6, 0.8, 0, 0.1, 0.12]];
-  for (const [x, y, z, tilt, size] of pads) {
-    surface.addShape(new THREE.SphereGeometry(1, 10, 6), '#6c9a3e', SOLID, [x, y, z],
-      [size * 0.9, size * 1.2, size * 0.25], [0, 0.3, tilt]);
+  const barrel = [[0, -0.05, 0, 0.19], [0, 0.06, 0, 0.24], [0, 0.19, 0, 0.225],
+    [0, 0.28, 0, 0.15], [0, 0.31, 0, 0.02]];
+  addRibbedTube(surface, barrel, 14, '#5d9a45');
+  addSpines(surface, barrel, 14, 0.045, 0.07);
+  addBlossom(surface, [0, 0.33, 0], 9, 0.075, 0.3, 0.035, '#ff6f9f', '#ffd84a');
+  const pads = [[0.55, 0.22, 0, 0, 0.2], [0.68, 0.53, 0.04, -0.5, 0.16], [0.42, 0.5, -0.05, 0.4,
+    0.15], [0.62, 0.77, 0.02, 0.1, 0.12]];
+  for (const [x, y, z, lean, size] of pads) {
+    surface.addShape(new THREE.SphereGeometry(1, 12, 8), (px, py) => new THREE.Color('#7fae4c')
+      .multiplyScalar(0.8 + 0.35 * clamp((py - y) / size, -1, 1)), SOLID, [x, y, z],
+    [size * 0.85, size * 1.15, size * 0.2], [0, 0, lean]);
+    // Tufts of spines on both sides, and fruits on the upper edge
+    for (let k = 0; k < 9; k += 1) {
+      const angle = k * 2.4;
+      const out = size * 0.24 * Math.sqrt(k);
+      const px = x + Math.cos(angle) * out;
+      const py = y + Math.sin(angle) * out * 1.2;
+      for (const side of [-1, 1]) {
+        const pz = z + side * size * 0.17 * Math.sqrt(Math.max(0, 1 - (out / size) ** 2));
+        const points = [[px - 0.004, py, pz], [px + 0.004, py, pz],
+          [px + 0.01, py + 0.012, pz + side * 0.032]].map((place) => surface.addPoint(place,
+          [0, 0, side], SPINE_COLOR, SOLID));
+        surface.addTriangle(...points);
+      }
+    }
+    if (size < 0.18) {
+      for (const angle of [-0.5, 0.05, 0.6]) {
+        surface.addShape(new THREE.IcosahedronGeometry(0.026, 1), '#d8344f', SOLID,
+          [x + Math.sin(angle - lean) * size * 0.92, y + Math.cos(angle - lean) * size * 1.15, z],
+          [0.8, 1.3, 0.8]);
+      }
+    }
   }
   return surface.finish();
 }
 
-/** A big leaf on a stem that rises and bends down: a band of squares, wide in the middle, with
-    a light line along its middle. */
+
+// ----- Plants with big leaves -----
+
+/** A big leaf on a stem that rises and bends down, like that of a banana: a band of squares, wide
+    in the middle, with a light line along its middle and veins to its wavy edges. */
 function addBigLeaf(surface, direction, length, width, rise, droop, colors) {
   const [dark, light] = colors.map((color) => new THREE.Color(color));
   const outX = Math.cos(direction);
   const outZ = Math.sin(direction);
   const stemLength = 0.35 * length;
   const stemTop = [outX * stemLength * 0.3, stemLength, outZ * stemLength * 0.3];
-  addStick(surface, [0, 0, 0], stemTop, 0.015, dark, 4, 0.01);
+  addStick(surface, [0, 0, 0], stemTop, 0.02, light, 5, 0.012);
   let previous = null;
-  const segments = 6;
+  const segments = 9;
   for (let step = 0; step <= segments; step += 1) {
     const along = step / segments;
     const out = along * length;
     const up = rise * along * length - droop * along * along * length;
-    const half = width * 0.5 * Math.sin(Math.PI * Math.pow(along, 0.8)) + 0.005;
+    const wavy = 1 + 0.09 * Math.cos(step * 2.6 + direction);
+    const half = width * 0.5 * Math.sin(Math.PI * along ** 0.8) * wavy + 0.005;
     const color = dark.clone().lerp(light, 0.35 + 0.5 * along);
-    const middle = color.clone().lerp(new THREE.Color('#d8f0a0'), 0.45);
+    const middle = color.clone().lerp(new THREE.Color('#e6f7b4'), 0.55);
+    // The veins come from the picture with the rings of a palm
     const row = [-1, 0, 1].map((edge) => surface.addPoint(
       [stemTop[0] + outX * out - outZ * edge * half,
-        stemTop[1] + up - Math.abs(edge) * half * 0.25,
+        stemTop[1] + up + Math.abs(edge) * half * lerp(0.5, -0.35, along),
         stemTop[2] + outZ * out + outX * edge * half],
-      [outX * 0.2, 1, outZ * 0.2], edge === 0 ? middle : color, SOLID));
+      [outX * 0.2 + outZ * edge * 0.35, 1, outZ * 0.2 - outX * edge * 0.35],
+      edge === 0 ? middle : color, [edge * 0.25, -1 - along * 2.6 - Math.abs(edge) * 0.12]));
     if (previous !== null) {
       surface.addSquare(previous[0], row[0], row[1], previous[1]);
       surface.addSquare(previous[1], row[1], row[2], previous[2]);
@@ -768,28 +996,43 @@ function addStem(surface, x, z, height, lean) {
   return top;
 }
 
-/** A blossom as a ring of petals around a middle, facing up. petals: their number. cup: how much
-    they rise toward their tips. */
-function addBlossom(surface, [x, y, z], petals, length, width, cup, petalColor, middleColor) {
+/** The outline of half a petal: how far to the side, how far out, how high. Pointed or round. */
+const POINTED_PETAL = [[1, 0.6, 0.6], [0, 1, 1]];
+const ROUND_PETAL = [[0.75, 0.4, 0.3], [1, 0.75, 0.75], [0.5, 1, 1]];
+
+/** A blossom as a ring of petals around a middle, facing up. petals: their number. width: half
+    the width of a petal as an angle. cup: how much they rise toward their tips. */
+function addBlossom(surface, [x, y, z], petals, length, width, cup, petalColor, middleColor,
+  outline = POINTED_PETAL) {
   const petal = new THREE.Color(petalColor);
+  const inner = petal.clone().multiplyScalar(0.72);
   const middle = new THREE.Color(middleColor);
   for (let k = 0; k < petals; k += 1) {
     const angle = (k / petals) * Math.PI * 2;
+    const lift = (k % 2) * length * 0.03;                  // so that neighbors do not touch
     const point = (turn, distance, rise, color) => surface.addPoint(
-      [x + Math.cos(angle + turn) * distance, y + rise, z + Math.sin(angle + turn) * distance],
-      UP, color, SOLID);
-    const base = point(0, length * 0.15, 0, petal);
-    const left = point(-width, length * 0.6, cup * 0.6, petal);
-    const tip = point(0, length, cup, petal);
-    const right = point(width, length * 0.6, cup * 0.6, petal);
-    surface.addSquare(base, left, tip, right);
+      [x + Math.cos(angle + turn) * distance, y + rise + lift,
+        z + Math.sin(angle + turn) * distance], UP, color, SOLID);
+    const base = point(0, length * 0.12, 0, inner);
+    const around = [];
+    for (const [side, out, high] of outline) {
+      around.push(point(-side * width, out * length, high * cup, petal));
+    }
+    for (const [side, out, high] of [...outline].reverse()) {
+      if (side > 0) {
+        around.push(point(side * width, out * length, high * cup, petal));
+      }
+    }
+    for (let i = 0; i < around.length - 1; i += 1) {
+      surface.addTriangle(base, around[i], around[i + 1]);
+    }
   }
   // The middle: a small fan of triangles, a little higher
-  const center = surface.addPoint([x, y + 0.012, z], UP, middle, SOLID);
+  const center = surface.addPoint([x, y + length * 0.2, z], UP, middle, SOLID);
   const ring = [];
   for (let k = 0; k < 6; k += 1) {
     const angle = (k / 6) * Math.PI * 2;
-    ring.push(surface.addPoint([x + Math.cos(angle) * length * 0.22, y + 0.006,
+    ring.push(surface.addPoint([x + Math.cos(angle) * length * 0.22, y + length * 0.09,
       z + Math.sin(angle) * length * 0.22], UP, middle, SOLID));
   }
   for (let k = 0; k < 6; k += 1) {
@@ -856,7 +1099,7 @@ function buildWildFlowers() {
     }
     const top = addStem(surface, x, z, height, 0.05 * (random() - 0.5));
     if (k % 3 === 0) {
-      addBlossom(surface, top, 4, 0.12, 0.5, 0.06, '#e8262d', '#2a1a1a');         // poppy
+      addBlossom(surface, top, 4, 0.11, 0.72, 0.06, '#e8262d', '#2a1a1a', ROUND_PETAL);  // poppy
     } else {
       addBlossom(surface, top, 8, 0.08, 0.22, 0.02, '#4f7ff0', '#2c3f9a');        // cornflower
     }
@@ -878,51 +1121,93 @@ function buildFern() {
 
 /** Toadstools, in meters: red caps with white dots on white stems. Cute and poisonous. */
 function buildMushrooms() {
-  const shapes = new Shapes();
-  for (const [x, z, size] of [[0, 0, 1], [0.16, 0.07, 0.7], [-0.09, 0.13, 0.55]]) {
-    const stemHeight = 0.16 * size;
-    shapes.cylinder(0.03 * size, 0.04 * size, stemHeight, '#f4efe2', [x, stemHeight / 2, z],
-      [0, 0, 0], 7);
-    const cap = new THREE.SphereGeometry(0.09 * size, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2);
-    shapes.add(cap, '#e2262b', [x, stemHeight * 0.92, z], [0, 0, 0], [1, 0.75, 1]);
-    for (let dot = 0; dot < 5; dot += 1) {
-      const angle = (dot / 5) * Math.PI * 2 + size;
-      const out = dot === 0 ? 0 : 0.055 * size;
-      const rise = dot === 0 ? 0.068 * size : 0.047 * size;
-      shapes.add(new THREE.IcosahedronGeometry(0.014 * size, 0), '#ffffff',
-        [x + Math.cos(angle) * out, stemHeight * 0.92 + rise, z + Math.sin(angle) * out],
-        [0, 0, 0], [1, 0.5, 1]);
+  const shapes = new Shapes('skin');
+  const stem = [[0.001, -0.02], [0.05, -0.01], [0.052, 0.03], [0.034, 0.06], [0.03, 0.12],
+    [0.052, 0.115], [0.03, 0.135], [0.027, 0.2]];
+  const cap = [[0.028, 0.158], [0.075, 0.15], [0.107, 0.152], [0.112, 0.165], [0.1, 0.2],
+    [0.07, 0.232], [0.035, 0.248], [0.001, 0.252]];
+  for (const [x, z, size, lean] of [[0, 0, 1, 0.1], [0.17, 0.07, 0.7, -0.15],
+    [-0.1, 0.14, 0.5, 0.2]]) {
+    shapes.feel = 'skin';
+    shapes.lathe(stem, '#f6f0e0', [x, 0, z], [0, 0, lean], [size, size, size], 9);
+    shapes.feel = { ...FEELS.skin, gloss: 0.5 };
+    shapes.lathe(cap, '#e2262b', [x, 0, z], [0, 0, lean], [size, size, size], 14);
+    shapes.tint((px, py, pz, color) => {
+      if (py < 0.157 * size && Math.hypot(px - x, pz - z) < 0.09 * size) {
+        color.set('#efe2c4');                                          // the gills below the cap
+      }
+    });
+    // Eight dots, one of them on the top. Everything leans to the side by the same angle
+    for (let dot = 0; dot < 8; dot += 1) {
+      const angle = dot * 2.4 + size * 3;
+      const [out, up] = [[0.05, 0.243], [0.092, 0.21]][dot % 2];
+      const side = dot === 0 ? 0 : out * Math.cos(angle);
+      const front = dot === 0 ? 0 : out * Math.sin(angle);
+      const high = dot === 0 ? 0.253 : up;
+      shapes.add(new THREE.IcosahedronGeometry(0.011 + 0.004 * (dot % 3), 0), '#ffffff',
+        [x + size * (side * Math.cos(lean) - high * Math.sin(lean)),
+          size * (side * Math.sin(lean) + high * Math.cos(lean)), z + size * front],
+        [0, 0, lean], [size, size * 0.5, size]);
     }
   }
   return shapes.finish();
 }
 
-/** An old tree stump with rings on top and roots, in meters. */
-function buildStump() {
-  const shapes = new Shapes();
-  shapes.cylinder(0.3, 0.36, 0.5, '#6e4a2e', [0, 0.25, 0], [0, 0, 0], 9);
-  shapes.cylinder(0.27, 0.27, 0.02, '#d7b27a', [0, 0.505, 0], [0, 0, 0], 9);
-  shapes.cylinder(0.14, 0.14, 0.022, '#b98b54', [0, 0.51, 0], [0, 0, 0], 9);
-  for (let root = 0; root < 4; root += 1) {
-    const angle = (root / 4) * Math.PI * 2 + 0.4;
-    shapes.cone(0.09, 0.5, '#6e4a2e', [Math.cos(angle) * 0.38, 0.05, Math.sin(angle) * 0.38],
-      [Math.sin(angle) * 1.3, 0, -Math.cos(angle) * 1.3], 5);
-  }
-  shapes.add(new THREE.IcosahedronGeometry(0.12, 1), '#5e8f34', [0.18, 0.42, 0.18], [0, 0, 0],
-    [1, 0.4, 1]);                                                         // a little moss
-  return shapes.finish();
+/** Moss grows on wood where rain falls on it: green on top, bark below. */
+function mossyBark(color, moss) {
+  const bark = new THREE.Color(color);
+  const green = new THREE.Color('#86b544');
+  return (normal, along) => bark.clone().lerp(green, moss * smoothstep(0.35, 0.85, normal.y
+    + 0.25 * Math.sin(along * 19)));
 }
 
-/** A fallen tree trunk with moss on top, 3 meters long. */
-function buildLog() {
-  const shapes = new Shapes();
-  shapes.cylinder(0.26, 0.3, 3, '#6a4a30', [0, 0.26, 0], [0, 0, Math.PI / 2], 9);
-  for (const side of [-1, 1]) {
-    shapes.cylinder(0.24, 0.24, 0.02, '#c9a36d', [side * 1.505, 0.26, 0], [0, 0, Math.PI / 2], 9);
+/** A shelf of tree fungus: half a disk that sticks out of the wood. */
+function addFungus(surface, [x, y, z], angle, size) {
+  const colors = ['#8a5a34', '#c98d52', '#f0dcb4'].map((color) => new THREE.Color(color));
+  const middle = surface.addPoint([x, y + size * 0.3, z], UP, colors[0], SOLID);
+  const below = surface.addPoint([x, y - size * 0.25, z], [0, -1, 0], colors[2], SOLID);
+  let previous = null;
+  for (let k = 0; k <= 6; k += 1) {
+    const turn = angle - Math.PI / 2 + (k / 6) * Math.PI;
+    const at = (out, up, color) => surface.addPoint([x + Math.cos(turn) * out, y + up,
+      z + Math.sin(turn) * out], [Math.cos(turn) * 0.5, 0.8, Math.sin(turn) * 0.5], color, SOLID);
+    const row = [at(size * 0.62, size * 0.16, colors[1]), at(size, 0, colors[2])];
+    if (previous !== null) {
+      surface.addTriangle(middle, row[0], previous[0]);
+      surface.addSquare(previous[0], row[0], row[1], previous[1]);
+      surface.addTriangle(below, previous[1], row[1]);
+    }
+    previous = row;
   }
-  shapes.add(new THREE.SphereGeometry(1, 7, 3, 0, Math.PI * 2, 0, Math.PI / 2), '#5f9636',
-    [0.2, 0.44, 0], [0, 0, 0], [1.1, 0.12, 0.2]);
-  shapes.add(new THREE.IcosahedronGeometry(0.07, 0), '#e2262b', [-0.9, 0.5, 0.08], [0, 0, 0],
-    [1, 0.6, 1]);                                                         // a small toadstool
-  return shapes.finish();
+}
+
+/** An old tree stump with rings on top, roots, moss and tree fungus, in meters. */
+function buildStump() {
+  const surface = new Surface();
+  addTrunk(surface, [[0, -0.1, 0, 0.5], [0, 0.03, 0, 0.36], [0, 0.18, 0, 0.29],
+    [0.01, 0.5, 0, 0.27]], 15, mossyBark('#8d6a4c', 0.7), 4, 5);
+  addCutWood(surface, [0.01, 0.5, 0], 0.27, 15, [0, 1, 0]);
+  addFungus(surface, [0.24, 0.3, 0.12], 0.45, 0.13);
+  addFungus(surface, [0.27, 0.18, 0.04], 0.15, 0.1);
+  addFungus(surface, [0.2, 0.41, 0.18], 0.75, 0.08);
+  return surface.finish();
+}
+
+/** A fallen tree trunk with moss on top and the stubs of two branches, 3 meters long. */
+function buildLog() {
+  const surface = new Surface();
+  const bark = mossyBark('#8d6a4c', 0.9);
+  addTrunk(surface, [[-1.5, 0.24, 0, 0.3], [-0.8, 0.22, 0.03, 0.27], [0, 0.23, 0.05, 0.27],
+    [0.8, 0.21, 0.02, 0.25], [1.5, 0.2, -0.03, 0.24]], 12, bark, 4);
+  addCutWood(surface, [-1.5, 0.24, 0], 0.3, 12, [-1, 0, 0]);
+  addCutWood(surface, [1.5, 0.2, -0.03], 0.24, 12, [1, 0, 0]);
+  addTrunk(surface, [[0.5, 0.3, 0.05, 0.09], [0.62, 0.52, 0.2, 0.06], [0.66, 0.62, 0.27, 0.045]], 7,
+    bark, 1);
+  addCutWood(surface, [0.66, 0.62, 0.27], 0.045, 7, [0.31, 0.78, 0.54]);
+  addTrunk(surface, [[-0.6, 0.25, 0.1, 0.07], [-0.72, 0.33, 0.42, 0.045]], 6, bark, 1);
+  for (const [x, y, z, size] of [[-0.2, 0.33, 0.27, 0.12], [-0.05, 0.24, 0.31, 0.1],
+    [0.1, 0.35, 0.25, 0.08]]) {
+    addFungus(surface, [x, y, z], Math.PI / 2, size);
+  }
+  return surface.finish();
 }
