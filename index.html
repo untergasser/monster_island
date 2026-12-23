@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="de">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Die Monsterinsel</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body class="intro">
+  <canvas id="view" role="img" aria-label="Die Insel, von hinter der Spielerin gesehen"></canvas>
+
+  <div id="hearts" role="img" aria-label="Leben"></div>
+  <canvas id="map" width="256" height="256" role="img" aria-label="Karte der Insel"></canvas>
+  <p id="place" aria-live="polite"></p>
+
+  <!-- Only on touch screens: where the finger walks, and a button to jump -->
+  <div id="stick" hidden><div></div></div>
+  <button id="jump" type="button" aria-label="Springen">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M 12 3 L 21 13 H 15 V 21 H 9 V 13 H 3 Z" />
+    </svg>
+  </button>
+  <!-- Only while she carries meat: throws a leg of meat for the T-Rex -->
+  <button id="throw" type="button" aria-label="Fleisch werfen">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <ellipse cx="14" cy="10" rx="7" ry="5.5" transform="rotate(-35 14 10)" />
+      <path d="M 9 14 L 4 19 M 3 17.5 L 5.5 20.5" stroke="currentColor" stroke-width="2.5"
+        stroke-linecap="round" fill="none" />
+    </svg>
+  </button>
+  <!-- Only on touch screens: the game stands still (see pauseGame() in game.js) -->
+  <button id="pause" type="button" aria-label="Pause">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="6" y="5" width="4.5" height="14" rx="1.2" />
+      <rect x="13.5" y="5" width="4.5" height="14" rx="1.2" />
+    </svg>
+  </button>
+
+  <div id="intro">
+    <h1>Die Monsterinsel</h1>
+    <p>
+      Du bist auf einer großen Insel mitten im Meer. Es gibt Wälder, einen Dschungel, eine Wüste,
+      Seen mit einem Fluss, hohe Berge mit Schnee, einen Vulkan, der manchmal ausbricht, und
+      geheime Höhlen. Überall leben Monster: manche sind lieb, manche nicht. Auf der Wiese am
+      Start wohnt jedes in seinem eigenen Gehege. Schau sie dir an!
+    </p>
+    <div class="controls">
+      <p><b>Mit Tastatur und Maus:</b> Laufen mit W A S D, Rennen mit der Umschalttaste,
+        Springen mit der Leertaste. Umsehen mit den Pfeiltasten oder mit gedrückter Maus, dabei
+        läuft sie in ihre Richtung weiter. Das Mausrad holt die Kamera näher, ganz nah siehst du
+        durch ihre Augen. F wirft ein Stück Fleisch. M zeigt die große Karte. P hält das Spiel
+        an, H zeigt die Hilfe.</p>
+      <p><b>Auf dem Tablet:</b> Links wischen zum Laufen, rechts wischen zum Umsehen, mit zwei
+        Fingern näher heran. Der Pfeil unten rechts springt, der braune Knopf daneben wirft
+        Fleisch, der Knopf oben links hält das Spiel an. Ein Tipp auf die Karte macht sie
+        groß.</p>
+      <p><b>Tipps:</b> Im Dschungel liegt Fleisch. Hat ein T-Rex Fleisch gefressen, ist er zahm:
+        Spring auf ihn und reite! Schwerter kannst du aufheben. Mit einem Schwert befreist du
+        dich aus einer fleischfressenden Pflanze, indem du springst. Bei den Meerschweinchen
+        wächst Löwenzahn: Heb ihn auf und lauf zu einem Meerschweinchen. Dann folgt es dir und
+        kämpft für dich gegen die Monster.</p>
+    </div>
+    <button id="start" type="button" disabled>Die Insel entsteht …</button>
+  </div>
+
+  <!-- The game stands still: P or Esc, H for the help, or the pause button on touch screens -->
+  <div id="paused" hidden>
+    <div class="panel">
+      <h2 id="pausedTitle">Pause</h2>
+      <div id="helpText" hidden>
+        <table>
+          <tr><th><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></th>
+            <td>laufen: vor, nach links, zurück, nach rechts</td></tr>
+          <tr><th><kbd>Umschalttaste</kbd></th><td>dabei festhalten: rennen</td></tr>
+          <tr><th><kbd>Leertaste</kbd></th><td>springen. Auf einen zahmen T-Rex springst du
+            hinauf, noch einmal springen: wieder herunter. Mit einem Schwert befreist du dich so
+            aus einer fleischfressenden Pflanze.</td></tr>
+          <tr><th><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> oder Maus ziehen</th>
+            <td>umsehen, sie läuft dabei in ihre Richtung weiter</td></tr>
+          <tr><th>Mausrad</th><td>näher heran oder weiter weg, ganz nah siehst du durch ihre
+            Augen</td></tr>
+          <tr><th><kbd>F</kbd></th><td>ein Stück Fleisch werfen</td></tr>
+          <tr><th><kbd>M</kbd> oder Klick auf die Karte</th><td>große Karte, noch einmal:
+            wieder klein</td></tr>
+          <tr><th><kbd>P</kbd> oder <kbd>Esc</kbd></th><td>Pause, noch einmal: weiter</td></tr>
+          <tr><th><kbd>H</kbd></th><td>diese Hilfe</td></tr>
+        </table>
+        <p>Fleisch, Schwerter und Löwenzahn hebst du auf, indem du hindurchläufst.</p>
+        <p><b>Auf dem Tablet:</b> Links wischen zum Laufen, weit wischen zum Rennen. Rechts
+          wischen zum Umsehen, mit zwei Fingern näher heran. Der rote Pfeil springt, der braune
+          Knopf wirft Fleisch, der Knopf oben links hält das Spiel an. Ein Tipp auf die Karte
+          macht sie groß.</p>
+      </div>
+      <p id="pauseHint">Weiter mit <kbd>P</kbd>, Hilfe mit <kbd>H</kbd>.</p>
+      <button id="resume" type="button">Weiterspielen</button>
+      <button id="help" type="button">Hilfe</button>
+    </div>
+  </div>
+
+  <!-- Ordinary scripts, no modules: under file:// (double-click) browsers load no modules -->
+  <script src="three.js"></script>
+  <script src="island.js"></script>
+  <script src="world.js"></script>
+  <script src="water.js"></script>
+  <script src="shapes.js"></script>
+  <script src="plants.js"></script>
+  <script src="stones.js"></script>
+  <script src="obstacles.js"></script>
+  <script src="nature.js"></script>
+  <script src="monsters.js"></script>
+  <script src="creatures.js"></script>
+  <script src="shots.js"></script>
+  <script src="flames.js"></script>
+  <script src="leaves.js"></script>
+  <script src="lightning.js"></script>
+  <script src="weather.js"></script>
+  <script src="dragon.js"></script>
+  <script src="dino.js"></script>
+  <script src="trex.js"></script>
+  <script src="caveman.js"></script>
+  <script src="antenna.js"></script>
+  <script src="puschel.js"></script>
+  <script src="plant.js"></script>
+  <script src="bats.js"></script>
+  <script src="spider.js"></script>
+  <script src="guinea.js"></script>
+  <script src="player.js"></script>
+  <script src="controls.js"></script>
+  <script src="volcano.js"></script>
+  <script src="showcase.js"></script>
+  <script src="map.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+/*
+ * The Puschel hop around on the meadows. They are harmless: who comes too near is bitten and
+ * thrown away, but it costs no heart (see flingPlayer() in player.js). Their bodies are built
+ * in monsters.js.
+ */
+'use strict';
+
+const PUFF_REACH = 1.5;           // meters: so near it bites
+const PUFF_PAUSE = 4;             // seconds between two bites
+const PUFF_THROW = 8;             // meters per second: so fast she flies away
+
+/** For every update of a Puschel: it hops around, and bites who comes too near. */
+function movePuff(creature, seconds, time) {
+  creature.nextBite = creature.nextBite ?? 0;
+  const dx = player.x - creature.x;
+  const dz = player.z - creature.z;
+  const distance = Math.hypot(dx, dz);
+  const isNear = distance < PUFF_REACH && Math.abs(player.y - creature.y) < 1.5;
+  if (isNear && time >= creature.nextBite && player.flung === null && game.isRunning) {
+    turnToward(creature, Math.atan2(dx, dz), 10);
+    const away = Math.max(0.01, distance);
+    flingPlayer((dx / away) * PUFF_THROW, (dz / away) * PUFF_THROW, false);
+    creature.nextBite = time + PUFF_PAUSE;
+    return;
+  }
+  walkAround(creature, seconds);
+}
+
+WAYS.hop = movePuff;

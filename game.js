@@ -1,0 +1,250 @@
+/*
+ * The game: builds the island, starts after the introduction and draws about 60 pictures per
+ * second. The island is in island.js, world.js and water.js, the player in player.js.
+ */
+'use strict';
+
+const byId = (id) => document.getElementById(id);
+
+const renderer = new THREE.WebGLRenderer({
+  canvas: byId('view'), antialias: true, powerPreference: 'high-performance',
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2('#cfe7f2', 0.00105);
+const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 6000);
+
+// Light: sky and sun outside, a lantern in the caves
+const skyLight = new THREE.HemisphereLight('#e6f4ff', '#7fae5e', 1.5);
+const sunLight = new THREE.DirectionalLight('#fff3d8', 2.2);
+sunLight.position.set(400, 750, 300);
+const lantern = new THREE.PointLight('#ffd9a0', 0, 32, 1);
+scene.add(skyLight, sunLight, lantern);
+
+measureGround();
+const ground = buildGround();
+const caves = buildCaves();
+const water = buildWater(scene.fog);
+const sky = buildSky(scene.fog);
+const nature = buildNature();
+const volcano = buildVolcano();
+scene.add(ground, caves, water, sky, nature, volcano, shots, weather, meatPieces, spears, webs,
+  dandelions);
+placePlayer(scene);
+makeCreatures(scene);
+scatterMeat();
+scatterDandelions();
+const showcase = buildShowcase(scene);
+
+const game = { isRunning: false, isPaused: false, time: 0, frame: 0, caveLight: 0,
+  lastCave: null };
+
+function fitToWindow() {
+  const { innerWidth, innerHeight } = window;
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  if (game.isPaused) {
+    renderer.render(scene, camera);           // the new size has cleared the picture
+  }
+}
+window.addEventListener('resize', fitToWindow);
+
+const DAY_HAZE = new THREE.Color('#cfe7f2');
+const DUSK_HAZE = new THREE.Color('#e8a37a');
+const RAIN_HAZE = new THREE.Color('#7f8a93');
+const NIGHT_HAZE = new THREE.Color('#0d1726');
+const SUN_COLOR = new THREE.Color('#fff3d8');
+const DUSK_COLOR = new THREE.Color('#ffb070');
+const MOON_COLOR = new THREE.Color('#9fb4ff');
+const SKY_COLOR = new THREE.Color('#e6f4ff');
+const NIGHT_SKY_COLOR = new THREE.Color('#5a6fa8');
+const SUN_PLACE = new THREE.Vector3(400, 750, 300);
+const MOON_PLACE = new THREE.Vector3(-450, 600, -550);
+
+/** Light, haze and sky: by day and at night, in rain and thunderstorms, and in the caves,
+    where the sun goes out and the lantern shines. The weather is in weather.js. */
+function lightTheWorld(seconds) {
+  const data = weather.userData;
+  const wanted = player.cave === null ? 0 : 1;
+  game.caveLight = lerp(game.caveLight, wanted, Math.min(1, seconds * 2.5));
+  const night = 1 - data.daylight;
+  // The haze: light blue, reddish at dusk, grey in the rain, dark blue at night
+  scene.fog.color.copy(DAY_HAZE).lerp(DUSK_HAZE, data.dusk * 0.5)
+    .lerp(RAIN_HAZE, data.wetness * 0.85).lerp(NIGHT_HAZE, night);
+  scene.fog.density = lerp(0.00105, 0.0018, data.wetness);
+  // The sun by day and the moon at night are the same light
+  sunLight.color.copy(SUN_COLOR).lerp(DUSK_COLOR, data.dusk).lerp(MOON_COLOR, night);
+  sunLight.position.copy(night > 0.5 ? MOON_PLACE : SUN_PLACE);
+  const outside = lerp(2.2, 0.45, night) * (1 - 0.55 * data.wetness - 0.2 * data.darkness);
+  sunLight.intensity = outside * (1 - game.caveLight * 0.92);
+  skyLight.color.copy(SKY_COLOR).lerp(NIGHT_SKY_COLOR, night);
+  skyLight.intensity = (lerp(1.5, 0.5, night) * (1 - 0.3 * data.wetness) + 2.5 * data.flash)
+    * (1 - game.caveLight * 0.75);
+  // The lantern shines in caves, and a little outside at night
+  lantern.intensity = 7 * game.caveLight + 4 * night * (1 - game.caveLight);
+  // The light is a little in front of her and above her head
+  lantern.position.set(player.x + Math.sin(player.heading) * 1.5, player.y + 3,
+    player.z + Math.cos(player.heading) * 1.5);
+  caveLantern.place.value.copy(lantern.position);
+  caveLantern.strength.value = game.caveLight;
+  // The sky, the water and the clouds know about it too
+  const skyUniforms = sky.material.uniforms;
+  skyUniforms.horizon.value.copy(scene.fog.color).convertLinearToSRGB();
+  skyUniforms.grey.value = data.wetness * 0.9;
+  skyUniforms.flash.value = data.flash;
+  skyUniforms.night.value = night;
+  const waterUniforms = water.userData.uniforms;
+  waterUniforms.fogColor.value.copy(scene.fog.color).convertLinearToSRGB();
+  waterUniforms.fogDensity.value = scene.fog.density;
+  waterUniforms.sun.value.copy(night > 0.5 ? skyUniforms.moon.value : skyUniforms.sun.value);
+  const clouds = nature.userData.clouds.material;
+  clouds.color.setScalar(1 - 0.45 * data.wetness - 0.6 * night);
+  clouds.emissive.set('#c8d8e8').multiplyScalar(1 - 0.7 * data.wetness - 0.85 * night);
+  const name = player.cave === null ? null : player.cave.cave.name;
+  if (name !== game.lastCave) {
+    game.lastCave = name;
+    showPlaceName(name);
+  }
+}
+
+/** Shows the name of a cave for a moment when one goes in. */
+function showPlaceName(name) {
+  const label = byId('place');
+  label.textContent = name ?? '';
+  label.classList.toggle('shown', name !== null);
+}
+
+function showHearts() {
+  const box = byId('hearts');
+  if (box.childElementCount !== 5) {
+    box.textContent = '';
+    for (let k = 0; k < 5; k += 1) {
+      box.append(document.createElement('i'));
+    }
+  }
+  [...box.children].forEach((heart, k) => heart.classList.toggle('empty', k >= player.hearts));
+}
+
+/** The hearts shake when she is hit. */
+function shakeHearts() {
+  const box = byId('hearts');
+  box.classList.remove('hit');
+  void box.offsetWidth;                 // so that the shaking starts again from the beginning
+  box.classList.add('hit');
+}
+
+function drawFrame(seconds) {
+  const step = game.isRunning ? readCommand(seconds) : { forward: 0, right: 0,
+    turnX: 0.03 * seconds, turnY: 0, zoom: 0, isRunning: false, wantsJump: false,
+    isLooking: false, wayKeys: '' };
+  if (game.isRunning) {
+    movePlayer(seconds, step, view.angle);
+  }
+  animatePlayer(game.time);
+  moveCreatures(seconds, game.time, game.frame);
+  moveShowcase(showcase, seconds, game.time);
+  moveShots(seconds, game.time);
+  moveSpears(seconds, game.time);
+  moveMeat(seconds, game.time);
+  pickUpSwords(game.time);
+  moveDandelions(game.time);
+  document.body.classList.toggle('has-meat', player.meat > 0);
+  moveVolcano(volcano, seconds, game.time);
+  moveCamera(camera, seconds, step);
+  shakeCamera(camera, volcano);
+  moveWeather(seconds, game.time, camera.position);
+  drawBolts(seconds, camera.position);
+  lightTheWorld(seconds);
+  water.userData.uniforms.time.value = game.time;
+  sky.position.copy(camera.position);
+  updateGround(ground, camera.position);
+  moveNature(nature, seconds, camera.position);
+  if (game.frame % 6 === 0) {
+    drawMap(creatureDots());
+  }
+  renderer.render(scene, camera);
+}
+
+let lastTime = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  // Never backward: the first picture can have a time from before the island was built
+  const seconds = clamp((now - lastTime) / 1000, 0, 0.1);
+  lastTime = now;
+  if (game.isPaused) {
+    readCommand(0);              // what is pressed or dragged during the pause does not count
+    return;
+  }
+  game.time += seconds;
+  game.frame += 1;
+  drawFrame(seconds);
+}
+
+byId('start').addEventListener('click', () => {
+  byId('intro').hidden = true;
+  document.body.classList.remove('intro');
+  game.isRunning = true;
+});
+
+/** The map large or small, and drawn at once. */
+function switchMap() {
+  toggleMap();
+  drawMap(creatureDots());
+}
+byId('map').addEventListener('click', switchMap);
+
+/** The game stands still: time, monsters, weather and volcano. On top the pause, or the help
+    page that explains the controls. */
+function pauseGame(withHelp) {
+  game.isPaused = true;
+  byId('paused').hidden = false;
+  byId('pausedTitle').textContent = withHelp ? 'Hilfe' : 'Pause';
+  byId('helpText').hidden = !withHelp;
+  byId('pauseHint').hidden = withHelp;
+  byId('help').hidden = withHelp;
+  const panel = byId('paused').firstElementChild;
+  panel.classList.toggle('wide', withHelp);
+  panel.scrollTop = 0;                                  // the help from its beginning
+  byId('resume').focus({ preventScroll: true });
+}
+
+function resumeGame() {
+  game.isPaused = false;
+  byId('paused').hidden = true;
+}
+
+/** P or Esc: pause and on again. H: the help, again H: on again. M: the map. */
+function useGameKey(event) {
+  if (!game.isRunning || event.repeat) {
+    return;
+  }
+  const isHelpShown = game.isPaused && !byId('helpText').hidden;
+  if (event.code === 'KeyP' || event.code === 'Escape') {
+    if (game.isPaused) {
+      resumeGame();
+    } else {
+      pauseGame(false);
+    }
+  } else if (event.code === 'KeyH') {
+    if (isHelpShown) {
+      resumeGame();
+    } else {
+      pauseGame(true);
+    }
+  } else if (event.code === 'KeyM' && !game.isPaused) {
+    switchMap();
+  }
+}
+window.addEventListener('keydown', useGameKey);
+byId('pause').addEventListener('click', () => pauseGame(false));
+byId('resume').addEventListener('click', resumeGame);
+byId('help').addEventListener('click', () => pauseGame(true));
+
+listenToControls(byId('view'));
+fitToWindow();
+showHearts();
+drawMap(creatureDots());
+requestAnimationFrame(loop);
+byId('start').textContent = 'Los geht’s!';
+byId('start').disabled = false;
