@@ -1,11 +1,11 @@
 /*
  * The Flugsaurier hunt guinea pigs. Two of them share each nest, on the highest peaks of the
- * mountains and on rock towers in the jungle. They circle over their meadow, swoop down on a
- * guinea pig, carry it to their nest and rest there, before they fly to the meadow again. Only the
- * shots of the airplane (plane.js) can drive one off: then it drops the guinea pig, which survives
- * the fall, and flees to its nest. A guinea pig that was brought to a nest vanishes there and
- * crawls out of the ground at its first home, see guinea.js. The body of the Flugsaurier is built
- * in flyers.js.
+ * mountains and on rock towers in the jungle. They circle over their meadow, glide down, land on a
+ * guinea pig, take it into their claws, take off again, carry it to their nest and rest there,
+ * before they fly to the meadow again. Only the shots of the airplane (plane.js) can drive one off:
+ * then it drops the guinea pig, which survives the fall, and flees to its nest. A guinea pig that
+ * was brought to a nest vanishes there and crawls out of the ground at its first home, see
+ * guinea.js. The body of the Flugsaurier is built in flyers.js.
  */
 'use strict';
 
@@ -16,9 +16,17 @@ const PER_NEST = 2;               // so many share a nest ...
 const NEST_SEAT = 0.82;           // ... and sit so many meters beside its middle
 const SNATCH_REACH = 400;         // meters: so far it sees a guinea pig
 const DIVE_SPEED = 22;            // meters per second
+const LAND_SPEED = 4;             // ... and so slowly it comes down in the end
 const CARRY_SPEED = 18;
 const HOMEWARD_SPEED = 26;        // without a guinea pig, and when it flees
 const OVER_GROUND = 30;           // meters: on its way it does not fly lower over hills and trees
+const HUNTER_CLIMB = 12;          // meters per second: so fast it gains this height
+const STARTLE_NEAR = 14;          // meters: when it comes so near, the guinea pig freezes
+const STAND_HEIGHT = 0.86;        // meters: so high is its middle when it stands on the ground
+const GRAB_AFTER = 0.7;           // seconds on the ground until it takes the guinea pig ...
+const GRAB_TIME = 1.6;            // ... and until it takes off again
+const TAKEOFF_TIME = 1.6;         // seconds in which it climbs steeply, then it flies on
+const TAKEOFF_SPEED = 8;          // meters per second upward then
 const CLAWS_BELOW = 0.92;         // meters: so far below it a guinea pig hangs in its claws ...
 const CLAWS_BEHIND = 0.36;        // ... and so far behind its middle
 const NEST_WIDTH = 2.3;           // meters from the middle of a nest to its edge
@@ -177,11 +185,38 @@ function swoopTo(creature, seconds, [x, y, z], speed) {
     creature.z += (dz / distance) * step;
   }
   if (Math.hypot(dx, dz) > 45) {
-    creature.y = Math.max(creature.y, groundHeight(creature.x, creature.z) + OVER_GROUND);
+    // Over hills and trees it climbs, but not with a jump. And never into a mountain
+    const ground = groundHeight(creature.x, creature.z);
+    const higher = Math.min(ground + OVER_GROUND, creature.y + HUNTER_CLIMB * seconds);
+    creature.y = Math.max(creature.y, ground + 3, higher);
   }
   creature.speed = creature.kind.speed;
   creature.stride += step;
   return distance < 1.5;
+}
+
+/** Like a bird that comes to land: toward its prey in a curve, lower and slower, down to the
+    ground. Returns true when it is there. */
+function glideDown(creature, seconds, prey) {
+  const dx = prey.x - creature.x;
+  const dz = prey.z - creature.z;
+  const away = Math.hypot(dx, dz);
+  // Still high above it, it stays fast and comes round in a loop
+  const tooHigh = (creature.y - prey.y) * 0.8;
+  const speed = clamp(Math.max(away * 1.2, tooHigh), LAND_SPEED, DIVE_SPEED);
+  turnToward(creature, Math.atan2(dx, dz), seconds * (away < 8 ? 5 : 2.5));
+  creature.x += Math.sin(creature.heading) * speed * seconds;
+  creature.z += Math.cos(creature.heading) * speed * seconds;
+  const ground = groundHeight(creature.x, creature.z);
+  let height = prey.y + STAND_HEIGHT + Math.min(40, away * 0.4);
+  if (away > 45) {
+    height = Math.max(height, ground + OVER_GROUND);
+  }
+  creature.y = approach(creature.y, height, DIVE_SPEED * 0.6 * seconds);
+  creature.y = Math.max(creature.y, ground + STAND_HEIGHT);
+  creature.speed = creature.kind.speed;
+  creature.stride += speed * seconds;
+  return away < 1.2 && creature.y < prey.y + STAND_HEIGHT + 1;
 }
 
 /** What the Flugsaurier does in each state. Returns the next state, or null to stay in it. */
@@ -202,17 +237,61 @@ const HUNT_STATES = {
     return 'diving';
   },
 
-  /** Down to the guinea pig. */
-  diving(creature, seconds) {
+  /** Down to the guinea pig: its nose up, it lands on it. */
+  diving(creature, seconds, time) {
     const { prey } = creature.hunt;
     if (!canBeCaught(prey)) {
       return 'returning';
     }
-    if (!swoopTo(creature, seconds, [prey.x, prey.y + CLAWS_BELOW, prey.z], DIVE_SPEED)) {
+    const away = Math.hypot(prey.x - creature.x, prey.z - creature.z);
+    if (away < STARTLE_NEAR) {
+      prey.startledUntil = time + 0.5;                        // it freezes, see guinea.js
+    }
+    creature.pitch = -0.55 * smoothstep(10, 3, away);
+    return glideDown(creature, seconds, prey) ? 'grabbing' : null;
+  },
+
+  /** On the ground: it folds its wings, hops onto the guinea pig, bows and takes it. */
+  grabbing(creature, seconds, time) {
+    const { hunt } = creature;
+    const { prey } = hunt;
+    creature.speed = 0;
+    creature.pitch = -0.2 + 0.6 * Math.sin(Math.PI * clamp((hunt.age - 0.4) / 0.8, 0, 1));
+    if (prey.snatchedBy !== creature) {
+      if (!canBeCaught(prey)) {
+        return 'rising';                // somebody else was faster
+      }
+      prey.startledUntil = time + 0.5;
+      // So that its claws are right over the guinea pig
+      const share = Math.min(1, seconds * 6);
+      creature.x = lerp(creature.x, prey.x + Math.sin(creature.heading) * CLAWS_BEHIND, share);
+      creature.y = lerp(creature.y, prey.y + STAND_HEIGHT, share);
+      creature.z = lerp(creature.z, prey.z + Math.cos(creature.heading) * CLAWS_BEHIND, share);
+      if (hunt.age > GRAB_AFTER) {
+        beCaught(prey, creature);                                             // see guinea.js
+      }
       return null;
     }
-    beCaught(prey, creature);                                                 // see guinea.js
-    return 'carrying';
+    return hunt.age > GRAB_TIME ? 'rising' : null;
+  },
+
+  /** Up again: it beats its wings and climbs steeply, toward its nest. */
+  rising(creature, seconds) {
+    const { hunt } = creature;
+    const { nest, prey } = hunt;
+    turnToward(creature, Math.atan2(nest.x - creature.x, nest.z - creature.z), seconds * 1.5);
+    const step = 12 * smoothstep(0.2, TAKEOFF_TIME, hunt.age) * seconds;
+    creature.x += Math.sin(creature.heading) * step;
+    creature.z += Math.cos(creature.heading) * step;
+    creature.y += TAKEOFF_SPEED * smoothstep(0, 0.5, hunt.age) * seconds;
+    creature.y = Math.max(creature.y, groundHeight(creature.x, creature.z) + STAND_HEIGHT);
+    creature.speed = creature.kind.speed;
+    creature.stride += step;
+    creature.pitch = -0.35;
+    if (hunt.age < TAKEOFF_TIME) {
+      return null;
+    }
+    return prey.snatchedBy === creature ? 'carrying' : 'returning';
   },
 
   /** With the guinea pig in its claws to its nest. */
@@ -265,7 +344,7 @@ function startHunting(creature, time) {
   [creature.homeX, creature.homeZ] = HUNT_GROUNDS[number];
   creature.hunt = { state: 'circling',
     nextHunt: time + lerp(CIRCLE_FIRST, HUNT_EVERY[1], hunterRandom()),
-    prey: null, nest: nestPeaks[number], leavesAt: null,
+    prey: null, nest: nestPeaks[number], leavesAt: null, age: 0,     // seconds in this state
     side: creature.number < nestPeaks.length ? -1 : 1 };
   const { x, z } = circlePlace(creature, time);
   Object.assign(creature, { x, z, y: groundHeight(x, z) + creature.kind.height, flying: 1 });
@@ -277,12 +356,19 @@ function movePterosaur(creature, seconds, time) {
     startHunting(creature, time);
   }
   const { hunt } = creature;
-  // It leans into the curve while it circles, and in its nest it folds its wings
+  // It leans into the curve while it circles. On the ground and in its nest it folds its wings
   const lean = hunt.state === 'circling' ? 0.3 * creature.direction : 0;
   creature.tilt = approach(creature.tilt ?? 0, lean, seconds * 0.5);
-  creature.flying = approach(creature.flying, hunt.state === 'nesting' ? 0 : 1, seconds * 1.2);
+  const isSitting = hunt.state === 'nesting' || hunt.state === 'grabbing';
+  creature.flying = approach(creature.flying, isSitting ? 0 : 1, seconds * 2.5);
   const { x, y, z } = creature;
-  hunt.state = HUNT_STATES[hunt.state](creature, seconds, time) ?? hunt.state;
+  creature.pitch = 0;                   // its nose: below 0 up, above 0 down
+  hunt.age += seconds;
+  const next = HUNT_STATES[hunt.state](creature, seconds, time);
+  if (next !== null) {
+    hunt.state = next;
+    hunt.age = 0;
+  }
   // So fast it flies, for who aims at it (plane.js)
   const each = 1 / Math.max(seconds, 0.001);
   creature.velocity = [(creature.x - x) * each, (creature.y - y) * each, (creature.z - z) * each];
@@ -293,7 +379,7 @@ function movePterosaur(creature, seconds, time) {
 function driveOff(creature, time) {
   const { hunt } = creature;
   creature.hurtAt = time;                                                     // it shakes
-  if (hunt.state === 'carrying') {
+  if (hunt.prey !== null && hunt.prey.snatchedBy === creature) {
     dropGuineaPig(hunt.prey);                                                 // see guinea.js
   }
   if (hunt.state !== 'nesting') {
@@ -304,4 +390,5 @@ function driveOff(creature, time) {
 WAYS.pterosaur = movePterosaur;
 RETURNS.pterosaur = (creature) => {
   Object.assign(creature.hunt, { state: 'nesting', prey: null, leavesAt: null });
+  creature.pitch = 0;
 };

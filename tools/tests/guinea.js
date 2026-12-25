@@ -1,11 +1,14 @@
 /*
- * The guinea pigs: fed with a dandelion they follow the player as a group, the monsters attack them
- * first, and the Flugsaurier carry them away to their nests (guinea.js, pterosaur.js).
+ * The guinea pigs: fed with a dandelion they follow the player as a group, also into the caves,
+ * the monsters attack them first, and the Flugsaurier land on them and carry them away to their
+ * nests (guinea.js, pterosaur.js).
  */
 'use strict';
 
 module.exports = async (browser, check) => {
   await browser.run(() => {
+    // For the checks in a cave at the end: a spider that lives in one
+    tester.spider = tester.all('Spinne').find((one) => one.cave !== null);
     tester.keepOnly('Meerschweinchen', 'Flugsaurier', 'T-Rex', 'Antennenmonster');
     const [flower] = dandelions.userData.list;
     tester.put(flower.x, flower.z);
@@ -78,13 +81,23 @@ module.exports = async (browser, check) => {
   check('after two minutes it is back at its home, wild', isBack && wayFromHome < 1
     && await browser.run(() => tester.pig.pet === false));
 
-  // A Flugsaurier begins its hunt
+  // A Flugsaurier begins its hunt: one that is just circling, not on its way with a guinea pig
   await browser.run(() => {
-    [tester.hunter] = tester.all('Flugsaurier');
+    tester.hunter = tester.all('Flugsaurier').find((one) => one.hunt.state === 'circling');
     tester.hunter.hunt.nextHunt = 0;
   });
-  const snatches = await browser.playUntil(() => tester.hunter.hunt.state === 'carrying', 60);
-  check('a Flugsaurier swoops down and snatches a guinea pig', snatches);
+  const lands = await browser.playUntil(() => tester.hunter.hunt.state === 'grabbing', 60);
+  await browser.play(0.5);
+  await browser.draw();
+  const sits = await browser.run(() => {
+    const { y, flying, hunt: { prey } } = tester.hunter;
+    return { up: y - groundHeight(prey.x, prey.z), open: flying };
+  });
+  check('a Flugsaurier lands on a guinea pig and folds its wings', lands && sits.up < 1.2
+    && sits.open < 0.2, `its middle ${sits.up.toFixed(1)} m above the ground`);
+  const takesOff = await browser.playUntil(() => tester.hunter.hunt.state === 'carrying', 10);
+  check('it takes the guinea pig into its claws and takes off', takesOff
+    && await browser.run(() => tester.hunter.hunt.prey.snatchedBy === tester.hunter));
   await browser.play(3);
   await browser.draw();
   const height = await browser.run(() => {
@@ -153,4 +166,75 @@ module.exports = async (browser, check) => {
   check('they run behind her as a group, and none stands inside another', group.nearest > 0.5
     && group.farthest < 6, `at least ${group.nearest.toFixed(2)} m apart, at most `
     + `${group.farthest.toFixed(1)} m behind her`);
+
+  // They follow her from before the entrance of a cave deep into it, and out again
+  await browser.run(() => {
+    const { cave } = tester.spider;
+    // She walks along the middle of the tunnel, from and to so many meters behind the entrance.
+    // Returns how near to a wall a guinea pig came, above 1 it is inside the rock
+    tester.walkTunnel = (from, to) => {
+      let along = from;
+      let nearWall = 0;
+      tester.playUntil(() => {
+        along += Math.sign(to - from) * 5 / 60;
+        const spot = caveSpot(cave, along);
+        const y = along > 0 ? spot.floor : groundHeight(spot.x, spot.z);
+        Object.assign(player, { x: spot.x, y, z: spot.z, speed: 0 });
+        for (const pig of followingPets().filter((one) => one.cave !== null)) {
+          const inCave = findInCave(pig.x, pig.z);
+          nearWall = Math.max(nearWall, inCave === null ? 9 : inCave.side / inCave.width);
+        }
+        return Math.abs(along - from) >= Math.abs(to - from);
+      }, 60);
+      tester.playUntil(() => false, 2);
+      return nearWall;
+    };
+    tester.howTheyDo = () => ({
+      inCave: followingPets().filter((pig) => pig.cave === cave).length,
+      outside: followingPets().filter((pig) => pig.cave === null).length,
+      farthest: Math.max(...followingPets().map((pig) =>
+        Math.hypot(pig.x - player.x, pig.y - player.y, pig.z - player.z))),
+    });
+    const before = caveSpot(cave, -14);
+    tester.put(before.x, before.z, Math.atan2(before.alongX, before.alongZ));
+    followingPets().forEach((pig, number) => {
+      const x = before.x + (number - 3) * 0.6;
+      Object.assign(pig, { x, z: before.z, y: groundHeight(x, before.z) });
+    });
+  });
+  const inside = await browser.run(() => {
+    const nearWall = tester.walkTunnel(-14, tester.spider.cave.lengths.at(-1) - 6);
+    return { nearWall, ...tester.howTheyDo() };
+  });
+  await browser.draw();
+  check('all seven follow her into a cave, between its walls', inside.inCave === 7
+    && inside.farthest < 8 && inside.nearWall <= 1, `${inside.inCave} inside, at most `
+    + `${inside.farthest.toFixed(1)} m from her`);
+  const out = await browser.run(() => {
+    tester.walkTunnel(tester.spider.cave.lengths.at(-1) - 6, -14);
+    return tester.howTheyDo();
+  });
+  check('and out again', out.outside === 7 && out.farthest < 8,
+    `${out.outside} outside, at most ${out.farthest.toFixed(1)} m from her`);
+
+  // The spider that lives there goes for a guinea pig first
+  const isBitten = await browser.run(() => {
+    const { spider } = tester;
+    creatures.push(spider);
+    spider.figure.visible = true;
+    spider.restUntil = 0;
+    // Away from the spider, toward the middle of the tunnel
+    const step = spider.along > spider.cave.lengths.at(-1) / 2 ? -1 : 1;
+    const spot = caveSpot(spider.cave, spider.along + 6 * step);
+    Object.assign(player, { x: spot.x, y: spot.floor, z: spot.z });
+    followingPets().forEach((pig, number) => {
+      const near = caveSpot(spider.cave, spider.along + (4 - 0.3 * number) * step);
+      Object.assign(pig, { x: near.x, y: near.floor, z: near.z, cave: spider.cave });
+    });
+    tester.heal();
+    return tester.playUntil(() => followingPets().length < 7
+      || followingPets().some((pig) => Object.keys(pig.hits).length > 0), 20);
+  });
+  check('a spider in the cave bites a guinea pig first, her hearts stay', isBitten
+    && await browser.run(() => player.hearts === 5));
 };

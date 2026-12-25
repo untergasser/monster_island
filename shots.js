@@ -67,14 +67,14 @@ function followingPets() {
     && !creature.isAboard);
 }
 
-/** The nearest guinea pig that follows the player, within range of a place along the ground.
-    null if there is none. */
-function nearestPet(range, x, z) {
+/** The nearest guinea pig that follows the player, within range of a place along the ground, and
+    in the same cave as who looks for it (cave: null outside). null if there is none. */
+function nearestPet(range, x, z, cave = null) {
   let best = null;
   let bestDistance = range;
   for (const pet of followingPets()) {
     const distance = Math.hypot(pet.x - x, pet.z - z);
-    if (distance < bestDistance) {
+    if (pet.cave === cave && distance < bestDistance) {
       best = pet;
       bestDistance = distance;
     }
@@ -85,7 +85,7 @@ function nearestPet(range, x, z) {
 /** Whom a monster that attacks only the player aims at, within range along the ground: first a
     guinea pig that follows her, else she herself, if she is not in a cave. null if neither. */
 function playerOrPet(attacker, range) {
-  const pet = nearestPet(range, attacker.x, attacker.z);
+  const pet = nearestPet(range, attacker.x, attacker.z, attacker.cave);
   if (pet !== null) {
     return pet;
   }
@@ -99,7 +99,7 @@ function playerOrPet(attacker, range) {
     above or below. Who is on her side attacks only monsters. null if there is nobody. */
 function findEnemy(attacker, range, x = attacker.x, y = attacker.y, z = attacker.z) {
   const isFriend = isOnHerSide(attacker);
-  const pet = isFriend ? null : nearestPet(range, x, z);
+  const pet = isFriend ? null : nearestPet(range, x, z, attacker.cave);
   if (pet !== null && Math.abs(pet.y - y) < 6) {
     return pet;
   }
@@ -146,10 +146,10 @@ function middleOf(target) {
   return { x: target.x, y: target.y + (target.kind.middle ?? 1), z: target.z };
 }
 
-/** A blow strikes at a point { x, y, z }: it hits the player and the guinea pigs that follow
-    her, if the middle of the body is nearer than reach. */
+/** A blow from outside strikes at a point { x, y, z }: it hits the player and the guinea pigs
+    that follow her, if they are not in a cave and the middle of the body is nearer than reach. */
 function hitAround(point, reach, time, type) {
-  const targets = followingPets();
+  const targets = followingPets().filter((pet) => pet.cave === null);
   if (isPlayerThere() && player.cave === null) {
     targets.push(player);
   }

@@ -5,10 +5,11 @@
  * They do not attack on their own: only when she attacks a monster, with her sword or riding a
  * T-Rex, they help her against it. The monsters rather attack a guinea pig than her
  * (see findEnemy() and playerOrPet() in shots.js). A guinea pig has one life: it is lost after
- * as many hits as would cost the player a heart (HIT_RULES in player.js). It does not go into
- * caves, it waits outside. In the airplane those near her come along, nobody can hurt them there.
- * The Flugsaurier carry guinea pigs away to their nests (pterosaur.js). There such a guinea pig
- * vanishes, and it crawls out of the ground where it lived at first, and is wild.
+ * as many hits as would cost the player a heart (HIT_RULES in player.js). It follows her into the
+ * caves too, on their floor and between their walls. In the airplane those near her come along,
+ * nobody can hurt them there. The Flugsaurier carry guinea pigs away to their nests
+ * (pterosaur.js). There such a guinea pig vanishes, and it crawls out of the ground where it lived
+ * at first, and is wild.
  */
 'use strict';
 
@@ -29,6 +30,7 @@ const PET_BOARDING = 20;          // meters from her: so near guinea pigs get in
 const GUINEA_BACK = 3;            // seconds until one that vanished in a nest is at its home again
 const CRAWL_TIME = 2.5;           // seconds in which it crawls out of the ground
 const DROP_SPEED = 13;            // meters per second: a guinea pig does not fall faster
+const PET_BODY = 0.25;            // meters: so near to the wall of a cave they come
 
 const guineaRandom = createRandom(8383);
 
@@ -141,7 +143,8 @@ function hitPet(creature, time, type) {
 /** Can a Flugsaurier catch this guinea pig now? */
 function canBeCaught(creature) {
   return creature.isHidden !== true && creature.fallen === null && !creature.flung
-    && !creature.snatchedBy && !creature.isAboard && !(creature.crawling > 0);
+    && !creature.snatchedBy && !creature.isAboard && !(creature.crawling > 0)
+    && creature.cave === null;
 }
 
 /** A Flugsaurier has it in its claws. If it drops the guinea pig somewhere else, that one may stay
@@ -178,7 +181,7 @@ function landGuineaPig(creature, { isDropped }, time) {
 /** Carried away to a nest: there it vanishes, until it crawls out of the ground again. */
 function loseGuineaPig(creature, time) {
   Object.assign(creature, { isHidden: true, pet: false, snatchedBy: null, heldBy: null,
-    lostAt: time, hits: {} });
+    lostAt: time, hits: {}, cave: null });
 }
 
 /** It crawls out of the ground where it lived at first, and lives there again. */
@@ -214,6 +217,7 @@ function boardPets() {
     if (isNear && !pet.snatchedBy && !pet.heldBy) {
       pet.isAboard = true;
       pet.flung = null;
+      pet.cave = null;
     }
   }
 }
@@ -264,16 +268,18 @@ function askPetsForHelp(monster, time) {
   petHelp.until = time + PET_HELP;
 }
 
-/** The monster she attacks, if a guinea pig can fight it: on the ground and near her. Else null:
-    they do not attack on their own. */
+/** The monster she attacks, if a guinea pig can fight it: on the ground, near her, and not behind
+    the wall of a cave. Else null: they do not attack on their own. */
 function foeToHelpAgainst(pig, time) {
   const { foe, until } = petHelp;
   if (foe === null || time > until || !isEnemy(pig, foe)) {
     return null;
   }
-  const isOnGround = Math.abs(foe.y - groundHeight(foe.x, foe.z)) < 1;
+  const ground = floorAt(foe.x, foe.y + 0.5, foe.z);
+  const foeCave = ground.cave === null ? null : ground.cave.cave;
+  const isOnGround = Math.abs(foe.y - ground.height) < 1;
   const isNear = Math.hypot(foe.x - player.x, foe.z - player.z) < PET_FIGHT;
-  return isOnGround && isNear ? foe : null;
+  return isOnGround && isNear && foeCave === pig.cave ? foe : null;
 }
 
 /** The middle of the group that follows her. She drags it along like a cart: so the group does not
@@ -301,6 +307,139 @@ function dragGroup(time) {
   }
 }
 
+
+// ----- In and before the caves -----
+
+/** Puts a guinea pig on the ground or on the floor of a cave, and notes in which cave it is. */
+function settlePig(creature) {
+  const { x, z } = creature;
+  const ground = floorAt(x, creature.y + 0.5, z);
+  if (ground.cave === null) {
+    creature.cave = null;
+    creature.y = Math.max(ground.height, waterLevel(x, z) - 0.6 * creature.box[1]);
+  } else {
+    creature.cave = ground.cave.cave;
+    creature.y = ground.height;
+  }
+}
+
+/** Like her, it keeps away from the walls of a cave (keepInsideCave() in player.js). */
+function keepInWalls(creature) {
+  const inCave = creature.cave === null ? null : findInCave(creature.x, creature.z);
+  if (inCave === null) {
+    return;
+  }
+  const most = 1 - (PET_BODY + 0.07) / inCave.width;
+  const share = wallShare(inCave, creature.x, creature.z, 0.3);                // see world.js
+  if (share > most) {
+    creature.x = lerp(inCave.centerX, creature.x, most / share);
+    creature.z = lerp(inCave.centerZ, creature.z, most / share);
+  }
+}
+
+/** May a guinea pig go from where it is to x, z? Not into water, not up a steep wall and not
+    through the wall of a cave, like her (canStep() in player.js). */
+function canPigStep(creature, x, z) {
+  const before = floorAt(creature.x, creature.y, creature.z);
+  const after = floorAt(x, creature.y, z);
+  if (before.cave !== null && after.cave === null && creature.y < groundHeight(x, z) - 1.5) {
+    return false;                       // the wall of a cave
+  }
+  if (before.cave !== null && beyondLavaWall(x, z) > -0.5) {
+    return false;                       // see volcano.js
+  }
+  if (after.cave === null && !isDry(x, z)) {
+    return false;
+  }
+  const length = Math.hypot(x - creature.x, z - creature.z);
+  return after.height - before.height <= STEEPEST * length + 0.05;
+}
+
+/** A step of a guinea pig that follows her. In the open as ever, in and before a cave on its floor,
+    sliding along its walls. */
+function petStep(creature, seconds, wanted) {
+  if (creature.cave === null && player.cave === null) {
+    stepAhead(creature, seconds, wanted, (x, z) => isDry(x, z));
+    return;
+  }
+  creature.speed = lerp(creature.speed, wanted, Math.min(1, seconds * 4));
+  const step = creature.speed * seconds;
+  // In short pieces, so that it does not jump through a wall when the pictures come slowly
+  const pieces = Math.max(1, Math.ceil(step / 0.4));
+  const stepX = (Math.sin(creature.heading) * step) / pieces;
+  const stepZ = (Math.cos(creature.heading) * step) / pieces;
+  for (let k = 0; k < pieces; k += 1) {
+    const { x, z } = creature;
+    if (canPigStep(creature, x + stepX, z + stepZ)) {
+      creature.x += stepX;
+      creature.z += stepZ;
+    } else if (canPigStep(creature, x + stepX, z)) {
+      creature.x += stepX;
+    } else if (canPigStep(creature, x, z + stepZ)) {
+      creature.z += stepZ;
+    }
+    pushOutOfObstacles(creature, creature.kind.body);
+    settlePig(creature);
+    keepInWalls(creature);
+  }
+  creature.stride += step;
+}
+
+/** How far from the entrance a place is, along the tunnel of this cave. 0 if it is not in it. */
+function alongCave(cave, x, z) {
+  const inCave = findInCave(x, z);
+  if (inCave === null || inCave.cave !== cave) {
+    return 0;
+  }
+  const { segment, part } = inCave;
+  return lerp(cave.lengths[segment], cave.lengths[segment + 1], part);
+}
+
+/** If the wall of a cave may be between it and her: the next place of its way to her, { x, z },
+    along the middle of the tunnel and through the entrance. Else null. */
+function wayThroughCave(creature) {
+  const hers = player.cave === null ? null : player.cave.cave;
+  const cave = creature.cave ?? hers;
+  if (cave === null) {
+    return null;                        // both are in the open
+  }
+  const along = alongCave(cave, creature.x, creature.z);
+  if (creature.cave === hers) {
+    // Both in the same cave: along the tunnel, if she is far ahead
+    const herWay = alongCave(cave, player.x, player.z) - along;
+    return Math.abs(herWay) < 6 ? null : caveSpot(cave, along + Math.sign(herWay) * 4);
+  }
+  if (creature.cave !== null) {
+    return caveSpot(cave, Math.max(-DOOR_WAY, along - 4));      // out to the entrance
+  }
+  const door = doorOf(cave);
+  if (Math.hypot(creature.x - door.x, creature.z - door.z) > door.radius) {
+    return door;
+  }
+  // On the flat place in front of the entrance: in, unless she is close
+  const away = Math.hypot(player.x - creature.x, player.y - creature.y, player.z - creature.z);
+  return away < 5 ? null : caveSpot(cave, 3);
+}
+
+/** Left far behind, or on the wrong side of a cave wall, where nobody sees it: it catches up. */
+function catchUp(creature) {
+  if (player.cave === null) {
+    const place = placeNearPlayer(4, 8);
+    if (place !== null) {
+      Object.assign(creature, { x: place.x, z: place.z, y: groundHeight(place.x, place.z),
+        cave: null });
+    }
+    return;
+  }
+  // In her cave, a little behind her on the way from the entrance
+  const { cave } = player.cave;
+  const spot = caveSpot(cave, Math.max(1, alongCave(cave, player.x, player.z) - 4));
+  Object.assign(creature, { x: spot.x, z: spot.z, y: spot.floor, cave });
+}
+
+
+// ----- Behind her as a group -----
+
 /** No two of them stand inside each other: they push each other aside and make room for her. */
 function keepApart(creature, pets) {
   for (const other of [player, ...pets]) {
@@ -316,24 +455,22 @@ function keepApart(creature, pets) {
     creature.x += Math.sin(angle) * push;
     creature.z += Math.cos(angle) * push;
   }
-  creature.y = Math.max(creature.y, standHeight(creature));
+  keepInWalls(creature);
+  settlePig(creature);
 }
 
 /** A guinea pig that follows her: it helps her against the monster she attacks, else it runs to
-    its place in the group behind her. While she is in a cave or in the plane, it waits. */
+    its place in the group behind her. While she is in the plane, it waits. */
 function followPlayer(creature, seconds, time) {
-  if (player.cave !== null || player.plane !== null) {
+  if (player.plane !== null) {
     creature.speed = lerp(creature.speed, 0, Math.min(1, seconds * 6));
     creature.rest = 1;
     return;
   }
   const distance = Math.hypot(player.x - creature.x, player.z - creature.z);
-  if (distance > 80 && !creature.isSeen) {
-    // Left far behind: it catches up where nobody sees it
-    const place = placeNearPlayer(4, 8);
-    if (place !== null) {
-      Object.assign(creature, { x: place.x, z: place.z, y: groundHeight(place.x, place.z) });
-    }
+  const hers = player.cave === null ? null : player.cave.cave;
+  if (!creature.isSeen && (distance > 80 || creature.cave !== hers)) {
+    catchUp(creature);
   }
   dragGroup(time);
   const pets = followingPets();
@@ -345,10 +482,14 @@ function followPlayer(creature, seconds, time) {
   let goalX = petGroup.x + cos * side + sin * ahead;
   let goalZ = petGroup.z - sin * side + cos * ahead;
   let near = 0.2;
+  const way = foe === null ? wayThroughCave(creature) : null;
   if (foe !== null) {
     goalX = foe.x;
     goalZ = foe.z;
     near = Math.max(foe.box[0], foe.box[2]) / 2 + 0.5;
+  } else if (way !== null) {
+    goalX = way.x;
+    goalZ = way.z;
   }
   const dx = goalX - creature.x;
   const dz = goalZ - creature.z;
@@ -359,7 +500,8 @@ function followPlayer(creature, seconds, time) {
     if (foe !== null) {
       // It fights: it jumps at the monster again and again
       const isFacing = turnToTarget(creature, foe, seconds, 8);
-      creature.y = groundHeight(creature.x, creature.z) + Math.abs(Math.sin(time * 9)) * 0.25;
+      settlePig(creature);
+      creature.y += Math.abs(Math.sin(time * 9)) * 0.25;
       if (isFacing && time >= (creature.nextBlow ?? 0)) {
         creature.nextBlow = time + PET_BLOW;
         hurtCreature(foe, time, true);
@@ -370,8 +512,8 @@ function followPlayer(creature, seconds, time) {
   turnToward(creature, Math.atan2(dx, dz), seconds * 10);
   creature.rest = 0;
   // Near its place it gets slower, so that it does not run past it
-  const speed = foe === null ? Math.min(PET_RUN, away * 5) : PET_RUN;
-  stepAhead(creature, seconds, speed, (x, z) => isDry(x, z));
+  const speed = foe === null && way === null ? Math.min(PET_RUN, away * 5) : PET_RUN;
+  petStep(creature, seconds, speed);
 }
 
 /** She meets a wild guinea pig and has a dandelion: it eats that and follows her, if there are not
@@ -413,9 +555,20 @@ function moveGuinea(creature, seconds, time) {
     }
     return;
   }
+  if (time < (creature.startledUntil ?? 0)) {
+    // A Flugsaurier comes down onto it (pterosaur.js): it freezes
+    creature.speed = 0;
+    creature.rest = 1;
+    return;
+  }
   if (creature.pet) {
     followPlayer(creature, seconds, time);
     return;
+  }
+  if (creature.cave !== null) {
+    // Left in a cave, when she fell asleep there: it runs home
+    returnHome(creature);
+    creature.cave = null;
   }
   const isNear = Math.hypot(player.x - creature.x, player.z - creature.z) < 1.5
     && Math.abs(player.y - creature.y) < 2;
@@ -429,5 +582,5 @@ WAYS.guinea = moveGuinea;
 RETURNS.guinea = (creature) => {
   returnHome(creature);
   Object.assign(creature, { pet: false, snatchedBy: null, heldBy: null, hits: {}, isAboard: false,
-    crawling: 0 });
+    crawling: 0, cave: null });
 };

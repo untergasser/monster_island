@@ -106,10 +106,10 @@ function spiderCanReach(creature) {
   return player.cave === null;
 }
 
-/** Whom it attacks: a guinea pig that follows her first (guinea.js), but not in a cave, else
-    she herself, if she is in its reach. null if neither is so near. */
+/** Whom it attacks: a guinea pig that follows her first (guinea.js), else she herself, if she is
+    in its reach. null if neither is so near. */
 function spiderVictim(creature, range) {
-  const pet = creature.cave === null ? nearestPet(range, creature.x, creature.z) : null;
+  const pet = nearestPet(range, creature.x, creature.z, creature.cave);
   if (pet !== null) {
     return pet;
   }
@@ -123,7 +123,7 @@ function canStillBite(creature, victim) {
   if (victim === player) {
     return isPlayerThere() && spiderCanReach(creature);
   }
-  return victim.pet === true && victim.isHidden !== true;
+  return victim.pet === true && victim.isHidden !== true && victim.cave === creature.cave;
 }
 
 /** It attacks: invisible but for its eyes, it runs to its victim and bites. */

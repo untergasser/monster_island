@@ -97,6 +97,8 @@ is Three.js (`three.js`, copied from animal_valley).
   pig, which survives, flee to their nest and try again from there. A guinea pig that was brought to
   a nest vanishes there and crawls out of the ground where it lived at first.
 - At most seven guinea pigs follow her. They run behind her as a group and never overlap.
+- Since 2026-12-25 they follow her into the caves too, and the monsters there attack them first.
+- Since 2026-12-25 a Flugsaurier lands to catch a guinea pig and takes off again with it.
 - The Antennenmonster throws its claws like small daggers. The Puschel has no feet. No stone and
   no tree hangs in the air.
 - Since 2026-12-25 one chooses at the start: easy (nothing hurts), medium or hard (every hit costs

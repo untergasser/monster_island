@@ -12,6 +12,7 @@
 const SOUND_VOLUME = 0.6;         // of everything together
 const LOOK_EVERY = 0.3;           // seconds: so often it is checked where she is
 const WATERFALL = { x: 308, z: -325 };        // where the river falls from the high plain
+const RAIN_SECONDS = 4;           // so long is the rain until it begins again
 
 const soundRandom = createRandom(6006);
 /** A number from a range [from, to]. */
@@ -92,6 +93,36 @@ function makeNoise(context, isBrown) {
   return noise;
 }
 
+/** One drop, at a random time of the loop: a short ring that fades fast. rise: so many times
+    higher it ends than it begins. */
+function addDrop(data, rate, { pitch, rise = 1, length, volume }) {
+  const start = Math.floor(soundRandom() * data.length);
+  const count = Math.floor(length * rate);
+  let turn = 0;
+  for (let i = 0; i < count; i += 1) {
+    const part = i / count;
+    turn += (2 * Math.PI * pitch * lerp(1, rise, part)) / rate;
+    data[(start + i) % data.length] += volume * (1 - part) ** 3 * Math.sin(turn);
+  }
+}
+
+/** Rain, drop by drop, so that it does not sound like plain noise: many ticks, few of them near,
+    and some deeper plops into puddles. */
+function makeRain(context) {
+  const rate = context.sampleRate;
+  const rain = context.createBuffer(1, RAIN_SECONDS * rate, rate);
+  const data = rain.getChannelData(0);
+  for (let drop = 0; drop < RAIN_SECONDS * 300; drop += 1) {
+    addDrop(data, rate, { pitch: randomIn([1500, 4500]), length: randomIn([0.002, 0.007]),
+      volume: 0.06 + 0.8 * soundRandom() ** 4 });
+  }
+  for (let drop = 0; drop < RAIN_SECONDS * 12; drop += 1) {
+    addDrop(data, rate, { pitch: randomIn([500, 1300]), rise: 1.7,
+      length: randomIn([0.015, 0.035]), volume: randomIn([0.2, 0.6]) });
+  }
+  return rain;
+}
+
 function makeFilter(type, frequency, q = 1) {
   const filter = audio.context.createBiquadFilter();
   filter.type = type;
@@ -127,11 +158,24 @@ function setLayer(layer, volume, frequency) {
   }
 }
 
-/** The motor of the airplane: two rough tones a little apart. */
+/** The motor of the airplane: two rough tones a little apart, and the air behind the propeller.
+    Its blades chop both into a rattle. */
 function makeEngine() {
   const filter = makeFilter('lowpass', 500, 2);
   const level = makeGain(0);
-  filter.connect(level).connect(audio.muffle);
+  // Every beat of a blade begins loud and dies away: a rising saw turns the volume down
+  const chop = makeGain(0.55);
+  const blades = audio.context.createOscillator();
+  blades.type = 'sawtooth';
+  blades.frequency.value = 12;
+  blades.connect(makeFilter('lowpass', 120)).connect(makeGain(-0.45)).connect(chop.gain);
+  blades.start();
+  const air = audio.context.createBufferSource();
+  air.buffer = audio.brownNoise;
+  air.loop = true;
+  air.connect(makeGain(1.5)).connect(filter);
+  air.start();
+  filter.connect(chop).connect(level).connect(audio.muffle);
   const tones = [1, 1.51].map((ratio) => {
     const tone = audio.context.createOscillator();
     tone.type = 'sawtooth';
@@ -140,7 +184,7 @@ function makeEngine() {
     tone.start();
     return { tone, ratio };
   });
-  return { filter, level, tones };
+  return { filter, level, tones, blades };
 }
 
 /** Everything that lasts. muffle: under water it lets only deep sounds through. echo: what is sent
@@ -167,7 +211,7 @@ function buildSound(context) {
     wind: makeLayer(audio.brownNoise, 'bandpass', 400, 1),
     howl: makeLayer(audio.whiteNoise, 'bandpass', 700, 12),
     water: makeLayer(audio.whiteNoise, 'bandpass', 1100, 0.6),
-    rain: makeLayer(audio.whiteNoise, 'highpass', 2600, 0.4),
+    rain: makeLayer(makeRain(context), 'lowpass', 7000, 0.5),
     rumble: makeLayer(audio.brownNoise, 'lowpass', 110, 1.5),
   };
   audio.engine = makeEngine();
@@ -305,17 +349,17 @@ function playLayers(place, time) {
     450 + 500 * gust);
   const flowing = Math.max(0.5 * place.river, place.falls, 0.25 * place.lake);
   setLayer(layers.water, outside * 0.16 * flowing, 1300 - 700 * place.falls);
-  setLayer(layers.rain, outside * 0.09 * rain);
+  setLayer(layers.rain, outside * 0.3 * rain);
   const eruption = volcano.userData.eruptionLeft > 0 ? smoothstep(1800, 200, place.toVolcano) : 0;
   setLayer(layers.rumble, Math.max(0.2 * place.volcano, 0.55 * eruption) * (outside + 0.4));
 }
 
 /** The motor, while she flies. */
 function playEngine() {
-  const { level, tones, filter } = audio.engine;
+  const { level, tones, filter, blades } = audio.engine;
   const now = audio.context.currentTime;
   const { plane } = player;
-  level.gain.setTargetAtTime(plane === null ? 0 : 0.035 + 0.05 * plane.gas, now, 0.3);
+  level.gain.setTargetAtTime(plane === null ? 0 : 0.031 + 0.042 * plane.gas, now, 0.3);
   if (plane === null) {
     return;
   }
@@ -324,6 +368,8 @@ function playEngine() {
     tone.frequency.setTargetAtTime(pitch * ratio, now, 0.2);
   }
   filter.frequency.setTargetAtTime(250 + 6 * pitch, now, 0.2);
+  // So many beats a second the propeller rattles: faster with more gas
+  blades.frequency.setTargetAtTime(11 + 11 * plane.gas + plane.speed / 10, now, 0.3);
 }
 
 function birdSong(out, now) {

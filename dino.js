@@ -119,7 +119,11 @@ function walkInCave(creature, seconds, time) {
     const toHer = herAlong - dino.along;
     const target = Math.abs(toHer) < DINO_CHASE ? player : null;
     if (staysOnHunt(creature, target, seconds, time, { x: player.x, z: player.z, reach: 1 })) {
-      if (Math.hypot(player.x - creature.x, player.z - creature.z) < WHIP_REACH) {
+      // A guinea pig that follows her is whipped first (guinea.js)
+      const pet = nearestPet(WHIP_REACH, creature.x, creature.z, dino.cave);
+      if (pet !== null) {
+        whipAway(creature, pet, seconds, time);
+      } else if (Math.hypot(player.x - creature.x, player.z - creature.z) < WHIP_REACH) {
         whipAway(creature, player, seconds, time);
       } else {
         followTunnel(creature, Math.sign(toHer) * DINO_RUN * seconds, seconds);

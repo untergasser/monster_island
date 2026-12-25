@@ -218,8 +218,9 @@ function stepInTomb(creature, seconds, wanted) {
   stopAtPlayer(creature);
 }
 
-/** It strikes with both arms: after a moment that costs a heart, if she is still there. */
-function strikeLikeMummy(creature, time) {
+/** It strikes with both arms: after a moment that costs a heart, if she is still there. target:
+    she or a guinea pig that follows her. */
+function strikeLikeMummy(creature, target, time) {
   if (creature.struckAt === null) {
     if (time >= creature.nextStroke) {
       Object.assign(creature, { struckAt: time, nextStroke: time + MUMMY_PAUSE });
@@ -230,9 +231,9 @@ function strikeLikeMummy(creature, time) {
     return;
   }
   creature.struckAt = null;
-  const distance = Math.hypot(player.x - creature.x, player.z - creature.z);
-  if (distance < MUMMY_REACH + 0.4 && looksAt(creature, player, 0.7)) {
-    hitTarget(player, time, 'mummy');                                        // see guinea.js
+  const distance = Math.hypot(target.x - creature.x, target.z - creature.z);
+  if (distance < MUMMY_REACH + 0.4 && looksAt(creature, target, 0.7)) {
+    hitTarget(target, time, 'mummy');                                        // see guinea.js
   }
 }
 
@@ -241,7 +242,9 @@ function moveMummy(creature, seconds, time) {
   const isHere = isPlayerThere() && player.cave !== null && player.cave.cave === TOMB;
   const distance = Math.hypot(player.x - creature.x, player.z - creature.z);
   const sees = isHere && distance < (creature.isDozing ? MUMMY_WAKES : MUMMY_SEES);
-  const target = sees ? player : null;
+  // Once it sees her, it goes for a guinea pig that follows her first (guinea.js)
+  const pet = sees ? nearestPet(MUMMY_SEES, creature.x, creature.z, TOMB) : null;
+  const target = sees ? pet ?? player : null;
   const isHunting = staysOnHunt(creature, target, seconds, time,
     { x: creature.homeX, z: creature.homeZ, reach: 60 });
   const isStriking = creature.struckAt !== null;
@@ -252,10 +255,11 @@ function moveMummy(creature, seconds, time) {
       creature.isDozing = false;
       showPlaceName('Die Mumie ist aufgewacht!');
     }
-    const isFacing = turnToTarget(creature, player, seconds, 2.2);
-    if (isStriking || (isFacing && distance < MUMMY_REACH)) {
+    const isFacing = turnToTarget(creature, target, seconds, 2.2);
+    const reach = Math.hypot(target.x - creature.x, target.z - creature.z);
+    if (isStriking || (isFacing && reach < MUMMY_REACH)) {
       creature.speed = lerp(creature.speed, 0, Math.min(1, seconds * 6));
-      strikeLikeMummy(creature, time);
+      strikeLikeMummy(creature, target, time);
     } else {
       stepInTomb(creature, seconds, creature.kind.speed);
     }

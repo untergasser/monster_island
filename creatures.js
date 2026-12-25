@@ -974,7 +974,8 @@ function animateCreature(creature, time) {
     figure.rotation.copy(planeTurn);                      // with the airplane, see guinea.js
     return;
   }
-  const lean = kind.leans && !creature.flung ? leanOf(creature) : 0;
+  // pitch: a Flugsaurier holds its nose up or down, see pterosaur.js
+  const lean = kind.leans && !creature.flung ? leanOf(creature) : creature.pitch ?? 0;
   creature.lean = lerp(creature.lean ?? lean, lean, 0.2);
   figure.rotation.set(creature.lean, creature.heading, tilt);
 }
@@ -1088,7 +1089,12 @@ function flyAway(creature, seconds, time) {
     flung.speedX = 0;
     flung.speedZ = 0;
   }
-  const ground = standHeight(creature);
+  let ground = standHeight(creature);
+  if (creature.cave !== null) {
+    // In a cave it stays on its floor and between its walls, see guinea.js
+    keepInWalls(creature);
+    ground = floorAt(creature.x, creature.y + 0.5, creature.z).height;
+  }
   if (creature.y <= ground) {
     creature.y = ground;
     creature.flung = null;

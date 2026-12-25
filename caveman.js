@@ -176,11 +176,12 @@ function cavemanWalks(creature, seconds) {
   }
 }
 
-/** At whom he throws: outside first at a guinea pig that follows her (guinea.js), else at her,
-    also in his cave. null if neither is near. */
+/** At whom he throws: first at a guinea pig that follows her (guinea.js), else at her, outside or
+    in his cave. null if neither is near. */
 function spearTarget(creature) {
-  const pet = isInTunnel(creature.caveman) ? null
-    : nearestPet(SPEAR_RANGE, creature.x, creature.z);
+  const man = creature.caveman;
+  const cave = isInTunnel(man) ? man.home.cave : null;
+  const pet = nearestPet(SPEAR_RANGE, creature.x, creature.z, cave);
   if (pet !== null) {
     return pet;
   }
