@@ -15,6 +15,36 @@ function meetOutside(distance) {
   tester.heal();
 }
 
+/** In the page: whips the player from the middle of the caves in every direction. Tells how often
+    this was, and how often she then stuck in a wall. */
+function whipInCaves() {
+  const result = { count: 0, stuck: 0 };
+  for (const cave of WILD_CAVES) {
+    for (const [x, z] of cave.points.slice(1)) {
+      for (let k = 0; k < 8; k += 1) {
+        const inCave = findInCave(x, z);
+        tester.put(x, z);
+        Object.assign(player, { y: inCave.floor, cave: inCave });
+        if (isAtWall(x, player.y, z)) {
+          continue;                             // where it is so narrow she cannot stand free
+        }
+        tester.heal();
+        const angle = (k / 8) * Math.PI * 2;
+        flingPlayer(Math.sin(angle) * WHIP_SPEED, Math.cos(angle) * WHIP_SPEED);
+        for (let frame = 0; frame < 300 && player.flung !== null; frame += 1) {
+          flyAfterWhip(1 / 60);
+        }
+        result.count += 1;
+        const floor = floorAt(player.x, player.y + 0.5, player.z).height;
+        if (isAtWall(player.x, floor, player.z)) {
+          result.stuck += 1;
+        }
+      }
+    }
+  }
+  return result;
+}
+
 module.exports = async (browser, check) => {
   await browser.run(() => tester.keepOnly('Dunkeldino', 'Fledermaus'));
   await browser.play(2);
@@ -42,11 +72,25 @@ module.exports = async (browser, check) => {
   await browser.run(() => {
     tester.from = { x: player.x, z: player.z };
     tester.uncurl = 0;
+    tester.facing = 1;                  // 1: she looks at the Dunkeldino, -1: away from it
+    tester.forward = -Infinity;         // her speed in the direction in which she looks
   });
   await browser.playUntil(() => {
-    tester.uncurl = Math.max(tester.uncurl, tester.dino.uncurl);
-    return player.flung === null;
+    const { dino } = tester;
+    tester.uncurl = Math.max(tester.uncurl, dino.uncurl);
+    if (player.flung === null) {
+      return true;
+    }
+    const toDino = Math.atan2(dino.x - player.x, dino.z - player.z);
+    tester.facing = Math.min(tester.facing, Math.cos(player.heading - toDino));
+    const { speedX, speedZ } = player.flung;
+    tester.forward = Math.max(tester.forward,
+      speedX * Math.sin(player.heading) + speedZ * Math.cos(player.heading));
+    return false;
   }, 5);
+  const [facing, forward] = await browser.run(() => [tester.facing, tester.forward]);
+  check('after the blow she looks at the Dunkeldino and flies back first', facing > 0.95
+    && forward < 0, `${facing.toFixed(2)}, ${forward.toFixed(1)} m/s`);
   const [way, uncurl, hearts, hits] = await browser.run(() => [Math.hypot(
     player.x - tester.from.x, player.z - tester.from.z), tester.uncurl, player.hearts,
     tester.hits.join(' ')]);
@@ -84,4 +128,8 @@ module.exports = async (browser, check) => {
   });
   const isBack = await browser.playUntil(() => tester.dino.dino.state === 'cave', 60);
   check('by day it goes back into its cave', isBack);
+
+  const whips = await browser.run(whipInCaves);
+  check('whipped in the caves, she never ends up in a wall', whips.count > 100
+    && whips.stuck === 0, `${whips.stuck} of ${whips.count} times`);
 };

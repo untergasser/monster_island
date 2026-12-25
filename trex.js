@@ -235,5 +235,6 @@ function biteWhileRidden(creature, time) {
   const prey = findEnemy(creature, BITE_REACH);
   if (prey !== null && looksAt(creature, prey, 1) && time >= trex.nextBite) {
     bite(creature, prey, time);
+    askPetsForHelp(prey, time);                // that is her attack, see guinea.js
   }
 }

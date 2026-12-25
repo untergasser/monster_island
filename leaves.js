@@ -1,66 +1,42 @@
 /*
- * The Blattmonster live in the leafy trees of the forests. When the player or another monster
- * comes by, they fall down like leaves, and once they are on the ground they spray acid (shots.js)
- * at them, at most every five seconds. When nobody is near any more, they walk back to their
- * tree and climb up again. Their bodies are built in monsters.js.
+ * The Blattmonster live in the four very tall trees of giants.js, one on each of their lowest
+ * boughs. When the player or another monster comes near such a tree, they fall down like leaves,
+ * and once they are on the ground they spray acid (shots.js) at them, at most every five seconds.
+ * When nobody is near any more, they walk back to their tree and climb up again. Their bodies are
+ * built in monsters.js.
  */
 'use strict';
 
-const LEAF_NOTICE = 9;            // meters from its tree: who comes so near makes it fall down
+const LEAF_NOTICE = 17;           // meters from its tree: who comes so near makes it fall down
 const SPRAY_RANGE = 9;            // meters: so far its acid reaches
 const SPRAY_PAUSE = 5;            // seconds between two sprays
-const LEAF_CHASE = 22;            // it follows an enemy so far
-const LEAF_FALL_SPEED = 2;        // meters per second down
-const CLIMB_SPEED = 1.5;
+const LEAF_CHASE = 30;            // it follows an enemy so far from its tree
+const LEAF_FALL_SPEED = 3.5;      // meters per second down
+const CLIMB_SPEED = 2;
 const LONELY_TIME = 6;            // seconds without an enemy near, then it goes home
 
 const leafRandom = createRandom(5151);
-let leafTrees = null;             // the trees with a Blattmonster, see findLeafTrees()
 
-/** Leafy trees in the forests, far apart from each other, one for every Blattmonster. */
-function findLeafTrees(count) {
-  const { leafTree, birch } = nature.userData.places;
-  const candidates = [...leafTree, ...birch].filter((tree) => tree.size[1] > 6
-    && forestShare(tree.x, tree.z) > 0.4);
-  const chosen = [];
-  for (let tries = 0; tries < 4000 && chosen.length < count; tries += 1) {
-    const tree = candidates[Math.floor(leafRandom() * candidates.length)];
-    if (chosen.every((other) => Math.hypot(other.x - tree.x, other.z - tree.z) > 90)) {
-      chosen.push(tree);
-    }
-  }
-  return chosen;
-}
-
-/** A place on a branch in the lower part of the crown, looking out of the tree. */
-function seatIn(tree) {
-  const [wide, tall] = tree.size;
-  const angle = leafRandom() * Math.PI * 2;
-  const out = wide * 0.11;
-  return { x: tree.x + Math.cos(angle) * out, y: tree.y + tall * 0.5,
-    z: tree.z + Math.sin(angle) * out, heading: Math.atan2(Math.cos(angle), Math.sin(angle)) };
-}
-
-/** Every Blattmonster begins in its tree. number: the how-manieth it is. */
+/** Every Blattmonster begins in its tree. number: the how-manieth it is. The first ones take the
+    first bough of every tree, the next ones the second, and so on. */
 function startInTree(creature, number) {
-  if (leafTrees === null) {
-    leafTrees = findLeafTrees(creature.kind.count);
-  }
-  const tree = leafTrees[number % leafTrees.length];
-  creature.leaf = { state: 'inTree', tree, seat: seatIn(tree), target: null, nextSpray: 0,
-    alone: 0, fallAge: 0, swaySide: 1, fromX: 0, fromZ: 0 };
+  const trees = nature.userData.places.giantTree;
+  const tree = trees[number % trees.length];
+  const bough = GIANT_BOUGHS[Math.floor(number / trees.length) % GIANT_BOUGHS.length];
+  creature.leaf = { state: 'inTree', tree, bough, seat: placeOnBough(tree, bough, BOUGH_SEAT),
+    target: null, nextSpray: 0, alone: 0, fallAge: 0, swaySide: 1, fromX: 0, fromZ: 0 };
   creature.heading = creature.leaf.seat.heading;
   sitDown(creature);
 }
 
-/** On its branch. */
+/** On its bough, looking out of the tree. */
 function sitDown(creature) {
   const { seat } = creature.leaf;
   Object.assign(creature, { x: seat.x, y: seat.y, z: seat.z, speed: 0, tilt: 0 });
   creature.leaf.state = 'inTree';
 }
 
-/** In its tree it looks out of the leaves and waits until somebody comes by below. */
+/** In its tree it looks out and waits until somebody comes by below. */
 function waitInTree(creature, seconds) {
   if (!creature.isSeen) {
     return;
@@ -177,7 +153,7 @@ function walkToTree(creature, seconds) {
   const { tree } = creature.leaf;
   const dx = tree.x - creature.x;
   const dz = tree.z - creature.z;
-  const trunk = 0.045 * tree.size[0] + creature.kind.body;
+  const trunk = GIANT_TRUNK + creature.kind.body;
   turnToward(creature, Math.atan2(dx, dz), seconds * 4);
   if (Math.hypot(dx, dz) < trunk + 0.4) {
     creature.leaf.state = 'climbing';
@@ -186,28 +162,45 @@ function walkToTree(creature, seconds) {
   stepAhead(creature, seconds, creature.kind.speed, onLand);
 }
 
-/** Up the trunk and around it, until it is at its branch. */
+/** Up the trunk and around it, until it is where the bough begins. */
+function climbTrunk(creature, foot, seconds) {
+  const { tree } = creature.leaf;
+  const step = Math.min(CLIMB_SPEED * seconds, foot.y - creature.y);
+  // Its angle around the trunk and its distance from it come nearer to those of the bough
+  const share = step / (foot.y - creature.y);
+  const angle = Math.atan2(creature.x - tree.x, creature.z - tree.z);
+  let turn = foot.heading - angle;
+  turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+  const out = lerp(Math.hypot(creature.x - tree.x, creature.z - tree.z), BOUGH_FOOT, share);
+  creature.x = tree.x + Math.sin(angle + turn * share) * out;
+  creature.z = tree.z + Math.cos(angle + turn * share) * out;
+  creature.y += step;
+  turnToward(creature, Math.atan2(tree.x - creature.x, tree.z - creature.z), seconds * 5);
+}
+
+/** Up the trunk to its bough, and then out along the bough to its place. */
 function climbUp(creature, seconds) {
-  const { tree, seat } = creature.leaf;
+  const { tree, bough, seat } = creature.leaf;
+  const foot = placeOnBough(tree, bough, BOUGH_FOOT);
+  creature.stride += CLIMB_SPEED * seconds;         // arms and legs move while it climbs
+  creature.speed = creature.kind.speed;
+  if (creature.y < foot.y - 0.01) {
+    climbTrunk(creature, foot, seconds);
+    return;
+  }
+  const dx = seat.x - creature.x;
+  const dy = seat.y - creature.y;
+  const dz = seat.z - creature.z;
+  const left = Math.hypot(dx, dy, dz);
   const step = CLIMB_SPEED * seconds;
-  const left = seat.y - creature.y;
   if (left <= step) {
     sitDown(creature);
     return;
   }
-  // Its angle around the trunk and its distance from it come nearer to those of the branch
-  const share = step / left;
-  const angle = Math.atan2(creature.z - tree.z, creature.x - tree.x);
-  let turn = Math.atan2(seat.z - tree.z, seat.x - tree.x) - angle;
-  turn = Math.atan2(Math.sin(turn), Math.cos(turn));
-  const out = lerp(Math.hypot(creature.x - tree.x, creature.z - tree.z),
-    Math.hypot(seat.x - tree.x, seat.z - tree.z), share);
-  creature.x = tree.x + Math.cos(angle + turn * share) * out;
-  creature.z = tree.z + Math.sin(angle + turn * share) * out;
-  creature.y += step;
-  turnToward(creature, Math.atan2(tree.x - creature.x, tree.z - creature.z), seconds * 5);
-  creature.stride += step;                          // arms and legs move while it climbs
-  creature.speed = creature.kind.speed;
+  creature.x += (dx / left) * step;
+  creature.y += (dy / left) * step;
+  creature.z += (dz / left) * step;
+  turnToward(creature, seat.heading, seconds * 5);
 }
 
 /** For every update of a Blattmonster: waiting in its tree, falling, fighting or going home. */

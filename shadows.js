@@ -137,7 +137,7 @@ const SHADOW_SHAPES = {
   leafTree: ['crown', 0.42, 0.98, 0.62], birch: ['crown', 0.36, 0.98, 0.42],
   jungleTree: ['crown', 0.7, 0.92, 0.66], palm: ['palm', 5.6, 7.6, 6.4],
   cactus: ['solid', 0, 0.95, 0.18], bush: ['crown', 0, 1.1, 2.1], boulder: ['solid', 0, 0.8, 2],
-  cliff: ['solid', 0, 2.3, 2.6], crag: ['solid', 0, 2.6, 2.4],
+  cliff: ['solid', 0, 2.3, 2.6], crag: ['solid', 0, 2.6, 2.4], giantTree: ['crown', 21, 60, 38],
 };
 
 const shadeCanvas = document.createElement('canvas');

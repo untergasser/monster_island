@@ -175,6 +175,7 @@ function strikeFromSky(x, y, z) {
   addBolt([x + (boltRandom() - 0.5) * 40, y + 320, z + (boltRandom() - 0.5) * 40], [x, y, z],
     'sky');
   weather.userData.flash = 1;
+  playThunder(Math.hypot(x - player.x, z - player.z));                        // see sounds.js
 }
 
 

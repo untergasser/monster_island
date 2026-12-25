@@ -1,8 +1,9 @@
 /*
- * The volcano breaks out from time to time: the lava in the crater rises up to its rim, a column
- * of ash stands above it, and glowing lumps fly in high arcs onto the slopes around it. There they
- * glow for a while, cool down, and at last sink into the ground. While they lie there, one cannot
- * walk through them. Between the eruptions a little steam rises from the crater.
+ * The volcano breaks out from time to time: the lava in the crater rises up to its rim and flows
+ * down the slopes in streams, a column of ash stands above it, and glowing lumps fly in high arcs
+ * onto the slopes around it. Streams and lumps glow for a while, cool down, and at last sink into
+ * the ground. While the lumps lie there, one cannot walk through them. Between the eruptions a
+ * little steam rises from the crater.
  * Lava burns the player: at once, and again every ten seconds. In the tunnel to the crater she is
  * safe, the lava does not flow into it, it only stands in its opening like a wall.
  */
@@ -24,6 +25,20 @@ const LAVA_TOP = 288;                 // meters: the rim is a little higher ever
 const LAVA_DOME = 8;                  // so much higher it is in the middle: one sees it from below
 const LAVA_WARNING = 6;               // seconds before an eruption the ground in the crater shakes
 const BURN_PAUSE = 10;                // seconds: so often lava costs a heart while one touches it
+
+// The streams of lava on the slopes
+const STREAM_COUNT = 6;
+const STREAM_LENGTH = 220;            // meters: so far one flows at most ...
+const STREAM_SPEED = 16;              // ... so many meters in a second ...
+const STREAM_STEP = 4;                // ... and so far apart are the places of its way
+const STREAM_HOT = 10;                // seconds after the eruption it still burns
+const STREAM_COOL = 15;               // seconds after the eruption it is dark all over
+const STREAM_SINK = 22;               // then it sinks into the ground, as what was defeated does
+const STREAM_SINK_TIME = 4;
+/** Across a stream: how far to the side of its middle, as a share of its half width, how high
+    above the ground, and how cold it is there. */
+const STREAM_ACROSS = [[-1, 0.1, 0.8], [-0.6, 0.45, 0.25], [0, 0.65, 0.05], [0.6, 0.45, 0.25],
+  [1, 0.1, 0.8]];
 
 const volcanoRandom = createRandom(555);
 
@@ -239,29 +254,219 @@ function beyondLavaWall(x, z) {
   return isThere ? dx * TUNNEL_MOUTH.outX + dz * TUNNEL_MOUTH.outZ : -Infinity;
 }
 
-/** Before an eruption the ground shakes, and who is in the crater is warned. */
+/** Before an eruption the ground shakes, and who is in the crater or on the slopes is warned. */
 function warnOfEruption(data, time) {
   const isSoon = data.eruptionLeft <= 0 && data.nextEruption - time < LAVA_WARNING;
   const distance = Math.hypot(player.x - VOLCANO.x, player.z - VOLCANO.z);
-  const isInside = distance < VOLCANO.craterRadius && player.cave === null && player.plane === null;
-  if (!isSoon || !isInside || !game.isRunning) {
+  const isNear = distance < VOLCANO.craterRadius + STREAM_LENGTH && player.cave === null
+    && player.plane === null;
+  if (!isSoon || !isNear || !game.isRunning) {
     return;
   }
   data.shake = Math.max(data.shake, 0.22);
   if (data.warnedOf !== data.eruptions) {
     data.warnedOf = data.eruptions;
-    showPlaceName('Der Vulkan bricht gleich aus: Schnell in den Tunnel!');
+    if (distance < VOLCANO.craterRadius) {
+      showPlaceName('Der Vulkan bricht gleich aus: Schnell in den Tunnel!');
+    } else {
+      showPlaceName('Der Vulkan bricht gleich aus: Vorsicht, Lava am Hang!');
+    }
   }
 }
 
+
+// ----- The streams of lava on the slopes -----
+
+/** The way of a stream: over the rim of the crater at an angle, then always downhill, a little
+    meandering, until the ground gets flat or it comes near one of the others. [[x, z], ...] */
+function findStreamPath(angle, others) {
+  const outX = Math.cos(angle);
+  const outZ = Math.sin(angle);
+  // It begins just inside of the rim, so that it comes out of the lava in the crater
+  const path = [-8, -3, 2].map((beyond) => [VOLCANO.x + outX * (VOLCANO.craterRadius + beyond),
+    VOLCANO.z + outZ * (VOLCANO.craterRadius + beyond)]);
+  let wayX = outX;
+  let wayZ = outZ;
+  while (path.length * STREAM_STEP < STREAM_LENGTH) {
+    const [x, z] = path.at(-1);
+    const slopeX = (groundHeight(x + 3, z) - groundHeight(x - 3, z)) / 6;
+    const slopeZ = (groundHeight(x, z + 3) - groundHeight(x, z - 3)) / 6;
+    const steep = Math.hypot(slopeX, slopeZ);
+    if (steep < 0.12) {
+      break;
+    }
+    const bend = 0.25 * Math.sin(path.length * 0.6 + angle * 5);
+    const nextWayX = 0.5 * wayX - 0.5 * (slopeX / steep) - bend * wayZ;
+    const nextWayZ = 0.5 * wayZ - 0.5 * (slopeZ / steep) + bend * wayX;
+    const long = Math.hypot(nextWayX, nextWayZ);
+    wayX = nextWayX / long;
+    wayZ = nextWayZ / long;
+    const next = [x + wayX * STREAM_STEP, z + wayZ * STREAM_STEP];
+    const isAtOther = others.some((other) => other.some(([otherX, otherZ]) =>
+      Math.hypot(next[0] - otherX, next[1] - otherZ) < 11));
+    if (isAtOther) {
+      break;
+    }
+    path.push(next);
+  }
+  return path;
+}
+
+/** The ways of all streams, around the volcano. None comes near a cave, where it could flow in. */
+function findStreamPaths() {
+  const paths = [];
+  for (let k = 0; k < STREAM_COUNT; k += 1) {
+    for (const offset of [0, 0.15, -0.15, 0.3, -0.3, 0.45, -0.45]) {
+      const angle = 0.35 + (k / STREAM_COUNT) * Math.PI * 2 + offset;
+      const path = findStreamPath(angle, paths);
+      const isAtCave = path.some(([x, z]) => FLAT_PLACES.some((flat) =>
+        Math.hypot(x - flat.x, z - flat.z) < flat.radius + 40));
+      if (!isAtCave && path.length * STREAM_STEP > 80) {
+        paths.push(path);
+        break;
+      }
+    }
+  }
+  return paths;
+}
+
+/** The places of a way with all that is needed to draw a stream there: how far along the stream
+    they are, the direction across it, its half width, and the height of the ground. */
+function findStreamPlaces(path, number) {
+  let along = 0;
+  return path.map(([x, z], i) => {
+    const [beforeX, beforeZ] = path[Math.max(0, i - 1)];
+    const [afterX, afterZ] = path[Math.min(path.length - 1, i + 1)];
+    const long = Math.hypot(afterX - beforeX, afterZ - beforeZ);
+    const sideX = -(afterZ - beforeZ) / long;
+    const sideZ = (afterX - beforeX) / long;
+    along += Math.hypot(x - beforeX, z - beforeZ);
+    const half = lerp(2, 4.5, smoothstep(0, 60, along)) * (0.8 + 0.4 * hash(i, number, 5));
+    const heights = STREAM_ACROSS.map(([side, lift]) =>
+      surfaceHeight(x + sideX * side * half, z + sideZ * side * half) + lift);
+    return { x, z, along, sideX, sideZ, half, heights, ground: surfaceHeight(x, z) };
+  });
+}
+
+/** All streams in one shape, and their lava. They are not there until the volcano breaks out. */
+function buildStreams() {
+  const streams = findStreamPaths().map(findStreamPlaces);
+  const count = streams.flat().length * STREAM_ACROSS.length;
+  const places = new Float32Array(count * 3);
+  const cooling = new Float32Array(count);
+  const corners = [];
+  let first = 0;
+  for (const stream of streams) {
+    for (let i = 0; i < stream.length; i += 1) {
+      for (const [across, [side, lift, cold]] of STREAM_ACROSS.entries()) {
+        const point = first + i * STREAM_ACROSS.length + across;
+        const place = stream[i];
+        places.set([place.x + place.sideX * side * place.half, place.heights[across],
+          place.z + place.sideZ * side * place.half], point * 3);
+        cooling[point] = cold;
+        if (i + 1 < stream.length && across + 1 < STREAM_ACROSS.length) {
+          corners.push(point, point + STREAM_ACROSS.length, point + 1, point + 1,
+            point + STREAM_ACROSS.length, point + STREAM_ACROSS.length + 1);
+        }
+      }
+    }
+    first += stream.length * STREAM_ACROSS.length;
+  }
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute('position', new THREE.BufferAttribute(places, 3));
+  shape.setAttribute('cooling', new THREE.BufferAttribute(cooling, 1));
+  shape.setIndex(corners);
+  shape.computeBoundingSphere();             // of the whole streams, later they are only shorter
+  const material = makeLavaMaterial(true);                                   // see nature.js
+  material.side = THREE.DoubleSide;
+  const mesh = new THREE.Mesh(shape, material);
+  mesh.visible = false;
+  return { mesh, streams, flow: 0, after: 0 };
+}
+
+/** The streams as far as they have flowed: their tips are round, what is beyond them is folded
+    away. Once the eruption is over, they get cold, and at last they sink into the ground. */
+function shapeStreams({ mesh, streams, flow, after }) {
+  const { position, cooling } = mesh.geometry.attributes;
+  const sunk = clamp((after - STREAM_SINK) / STREAM_SINK_TIME, 0, 1);
+  const colder = smoothstep(0, STREAM_COOL, after);
+  let point = 0;
+  for (const stream of streams) {
+    let tip = stream[0];
+    for (const place of stream) {
+      const isThere = place.along <= flow;
+      if (isThere) {
+        tip = place;
+      }
+      const wide = isThere ? Math.sqrt(clamp((flow - place.along) / 10, 0.04, 1)) : 0;
+      STREAM_ACROSS.forEach(([side, , cold], across) => {
+        const from = isThere ? place : tip;
+        position.setXYZ(point, from.x + from.sideX * side * from.half * wide,
+          (isThere ? from.heights[across] : from.ground) - 2 * sunk,
+          from.z + from.sideZ * side * from.half * wide);
+        cooling.setX(point, lerp(cold, 1.15, colder));
+        point += 1;
+      });
+    }
+  }
+  position.needsUpdate = true;
+  cooling.needsUpdate = true;
+}
+
+/** While the lava stands at the rim, the streams flow. After the eruption they creep on for a
+    moment, then they get cold and sink away. */
+function moveStreams(data, seconds) {
+  const { streams } = data;
+  if (data.eruptionLeft > 0 && data.lava > 0.75) {
+    if (streams.after > 0) {
+      streams.flow = 0;                      // a new eruption while the old ones are still there
+      streams.after = 0;
+    }
+    streams.flow += STREAM_SPEED * seconds;
+  } else if (streams.flow > 0) {
+    streams.after += seconds;
+    if (streams.after < 3) {
+      streams.flow += STREAM_SPEED * seconds;
+    }
+    if (streams.after > STREAM_SINK + STREAM_SINK_TIME) {
+      streams.flow = 0;
+      streams.after = 0;
+    }
+  }
+  streams.mesh.visible = streams.flow > 0;
+  if (streams.mesh.visible) {
+    shapeStreams(streams);
+  }
+}
+
+/** Is there glowing lava of a stream at this place? Its cold edges and its tip do not count. */
+function isOnStream(x, y, z) {
+  const { streams, flow, after } = volcano.userData.streams;
+  if (flow === 0 || after > STREAM_HOT) {
+    return false;
+  }
+  return streams.some((stream) => stream.some((place, i) => {
+    if (i === 0 || place.along > flow - 2) {
+      return false;
+    }
+    const before = stream[i - 1];
+    const dx = place.x - before.x;
+    const dz = place.z - before.z;
+    const part = clamp(((x - before.x) * dx + (z - before.z) * dz) / (dx * dx + dz * dz), 0, 1);
+    const away = Math.hypot(x - before.x - dx * part, z - before.z - dz * part);
+    return away < 0.8 * place.half && y < lerp(before.ground, place.ground, part) + 1.2;
+  }));
+}
+
 /** Does the player touch lava: the lava in the crater, the wall of it in the tunnel, a pool on the
-    floor, or a lump that still glows? */
+    floor, a stream on the slopes or a lump that still glows? */
 function touchesLava() {
   const { x, y, z } = player;
   if (player.cave !== null) {
     return beyondLavaWall(x, z) > -0.9;
   }
-  if (y < lavaLevel(x, z) - 0.2 || (y < VOLCANO.floor + 0.6 && isOnLavaPool(x, z))) {
+  if (y < lavaLevel(x, z) - 0.2 || (y < VOLCANO.floor + 0.6 && isOnLavaPool(x, z))
+      || isOnStream(x, y, z)) {
     return true;
   }
   return volcano.userData.lumpList.some((lump) => lump.landed >= 0 && lump.landed < LUMP_GLOW
@@ -297,11 +502,12 @@ function buildVolcano() {
   flames.frustumCulled = false;
   flames.count = 0;
   const { surface, wall } = buildRisingLava();
-  group.add(lumps, smoke, flames, surface, wall);
+  const streams = buildStreams();
+  group.add(lumps, smoke, flames, surface, wall, streams.mesh);
   group.userData = {
-    lumps, smoke, flames, surface, wall, lumpList: [], ashList: [], smokeList: [], flameList: [],
-    nextEruption: FIRST_ERUPTION, eruptionLeft: 0, eruptions: 0, nextLump: 0, nextPuff: 0,
-    shake: 0, lava: 0, warnedOf: -1,
+    lumps, smoke, flames, surface, wall, streams, lumpList: [], ashList: [], smokeList: [],
+    flameList: [], nextEruption: FIRST_ERUPTION, eruptionLeft: 0, eruptions: 0, nextLump: 0,
+    nextPuff: 0, shake: 0, lava: 0, warnedOf: -1,
   };
   return group;
 }
@@ -558,6 +764,7 @@ function moveVolcano(group, seconds, time) {
   }
   warnOfEruption(data, time);
   moveLava(data, seconds);
+  moveStreams(data, seconds);
   burnInLava(time);
   moveLumps(data, seconds);
   data.ashList = movePuffs(data.ashList, seconds);

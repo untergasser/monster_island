@@ -7,7 +7,7 @@
 'use strict';
 
 const STORM_BLOWS = 60;           // seconds a sandstorm or a snowstorm lasts
-const STORM_PAUSE = [80, 170];    // seconds until the next one: from, to
+const STORM_PAUSE = [300, 600];   // seconds until the next one: from, to
 const STORM_FADE = 5;             // seconds until it has reached its full strength, or is over
 const STORM_HEIGHT = [35, 90];    // meters above the ground: here it gets thinner, and here it ends
 const DRIFT_GRAINS = 5000;        // so many grains of sand or flakes of snow

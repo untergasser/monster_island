@@ -95,6 +95,7 @@ function hazeUnderWater(fog, daylight) {
   }
   sky.material.uniforms.haze.value = 1;
   weather.userData.rain.visible = false;
+  weather.userData.snow.visible = false;
   const { x, y, z } = camera.position;
   if (y < lavaLevel(x, z)) {
     fog.color.copy(LAVA_HAZE);

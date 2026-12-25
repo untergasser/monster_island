@@ -1,8 +1,9 @@
 /*
  * The guinea pigs live on the meadows, many of them, in five colors. Dandelions grow near them:
  * the player picks them up by walking over them. A guinea pig that she meets with a dandelion
- * eats it and follows her. At most seven do so, side by side in a group that runs behind her, and
- * they fight the monsters first: those rather attack a guinea pig than her
+ * eats it and follows her. At most seven do so, side by side in a group that runs behind her.
+ * They do not attack on their own: only when she attacks a monster, with her sword or riding a
+ * T-Rex, they help her against it. The monsters rather attack a guinea pig than her
  * (see findEnemy() and playerOrPet() in shots.js). A guinea pig has one life: it is lost after
  * as many hits as would cost the player a heart (HIT_RULES in player.js). It does not go into
  * caves, it waits outside. In the airplane those near her come along, nobody can hurt them there.
@@ -21,7 +22,8 @@ const MOST_PETS = 7;              // so many guinea pigs follow her
 const PET_RUN = 8.6;              // meters per second: so fast they can follow her
 const PET_ROOM = 0.72;            // meters: so far apart they stay from each other
 const GROUP_BEHIND = 2.3;         // meters from her to the middle of the group
-const PET_FIGHT = 12;             // meters from her: monsters so near are fought
+const PET_FIGHT = 12;             // meters from her: a monster so near they can fight
+const PET_HELP = 10;              // seconds after her attack: so long they help her
 const PET_BLOW = 1.5;             // seconds between two blows of a guinea pig
 const PET_BOARDING = 20;          // meters from her: so near guinea pigs get into the airplane too
 const GUINEA_BACK = 3;            // seconds until one that vanished in a nest is at its home again
@@ -253,22 +255,25 @@ function hitTarget(target, time, type) {
   }
 }
 
-/** The monster nearest to her that a guinea pig should fight, on the ground, or null. */
-function foeNearPlayer(pig) {
-  let best = null;
-  let bestDistance = PET_FIGHT;
-  for (const other of creatures) {
-    const isOnGround = Math.abs(other.y - groundHeight(other.x, other.z)) < 1;
-    if (!isEnemy(pig, other) || !isOnGround) {
-      continue;
-    }
-    const distance = Math.hypot(other.x - player.x, other.z - player.z);
-    if (distance < bestDistance) {
-      best = other;
-      bestDistance = distance;
-    }
+/** Whom she attacks, and until when her guinea pigs help her against it. */
+const petHelp = { foe: null, until: 0 };
+
+/** She has attacked a monster: her guinea pigs help her against it for a while. */
+function askPetsForHelp(monster, time) {
+  petHelp.foe = monster;
+  petHelp.until = time + PET_HELP;
+}
+
+/** The monster she attacks, if a guinea pig can fight it: on the ground and near her. Else null:
+    they do not attack on their own. */
+function foeToHelpAgainst(pig, time) {
+  const { foe, until } = petHelp;
+  if (foe === null || time > until || !isEnemy(pig, foe)) {
+    return null;
   }
-  return best;
+  const isOnGround = Math.abs(foe.y - groundHeight(foe.x, foe.z)) < 1;
+  const isNear = Math.hypot(foe.x - player.x, foe.z - player.z) < PET_FIGHT;
+  return isOnGround && isNear ? foe : null;
 }
 
 /** The middle of the group that follows her. She drags it along like a cart: so the group does not
@@ -314,8 +319,8 @@ function keepApart(creature, pets) {
   creature.y = Math.max(creature.y, standHeight(creature));
 }
 
-/** A guinea pig that follows her: it fights monsters near her, else it runs to its place in the
-    group behind her. While she is in a cave or in the plane, it waits. */
+/** A guinea pig that follows her: it helps her against the monster she attacks, else it runs to
+    its place in the group behind her. While she is in a cave or in the plane, it waits. */
 function followPlayer(creature, seconds, time) {
   if (player.cave !== null || player.plane !== null) {
     creature.speed = lerp(creature.speed, 0, Math.min(1, seconds * 6));
@@ -333,7 +338,7 @@ function followPlayer(creature, seconds, time) {
   dragGroup(time);
   const pets = followingPets();
   keepApart(creature, pets);
-  const foe = foeNearPlayer(creature);
+  const foe = foeToHelpAgainst(creature, time);
   const [side, ahead] = GROUP_PLACES[pets.indexOf(creature) % GROUP_PLACES.length];
   const cos = Math.cos(petGroup.heading);
   const sin = Math.sin(petGroup.heading);

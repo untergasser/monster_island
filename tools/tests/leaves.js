@@ -10,11 +10,16 @@ module.exports = async (browser, check) => {
     return tester.all('Blattmonster').map((leaf) => leaf.leaf.state === 'inTree'
       && leaf.y > groundHeight(leaf.x, leaf.z) + 2);
   });
-  check('all 18 sit up in the trees', isUp.length === 18 && !isUp.includes(false));
+  check('all 16 sit up in the trees', isUp.length === 16 && !isUp.includes(false));
 
   // She comes to the other side of the tree of the first one
   await browser.run(() => {
     [tester.leaf] = tester.all('Blattmonster');
+    // Only this one: else the others on its tree spray too
+    for (const other of tester.all('Blattmonster').slice(1)) {
+      other.figure.visible = false;
+      creatures.splice(creatures.indexOf(other), 1);
+    }
     const { tree } = tester.leaf.leaf;
     const angle = Math.atan2(tree.z - tester.leaf.z, tree.x - tester.leaf.x);
     tester.put(tree.x + Math.cos(angle) * 4, tree.z + Math.sin(angle) * 4);

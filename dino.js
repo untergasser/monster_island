@@ -90,6 +90,11 @@ function whipAway(creature, target, seconds, time) {
   const speedZ = -Math.cos(creature.heading) * WHIP_SPEED;
   if (target === player) {
     flingPlayer(speedX, speedZ);
+    // From the blow on she looks at the Dunkeldino, the camera behind her: she flies back first
+    player.flung.face = { x: creature.x, z: creature.z };
+    player.heading = Math.atan2(creature.x - player.x, creature.z - player.z);
+    player.wayAngle = null;
+    swingBehind();
   } else {
     flingCreature(target, speedX, speedZ);
     if (target.pet !== true) {

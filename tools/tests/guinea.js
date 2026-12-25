@@ -35,6 +35,30 @@ module.exports = async (browser, check) => {
   });
   check('monsters aim at the guinea pig first', aims[0] && aims[1], aims.join(', '));
 
+  // It does not attack on its own, only after her. The monster stands still and does nothing
+  await browser.run(() => {
+    const [antenna] = tester.all('Antennenmonster');
+    tester.antennaWay = WAYS.antenna;
+    WAYS.antenna = () => {};
+    const { x, z } = tester.openPlaceNear(antenna.x, antenna.z, 10);
+    Object.assign(antenna, { x, z, y: groundHeight(x, z) });
+    tester.put(x + 1.5, z, -Math.PI / 2);                       // she looks at it
+    Object.assign(tester.pig, { x: x + 3, z, y: groundHeight(x + 3, z) });
+    player.hasSword = true;
+  });
+  await browser.play(5);
+  const wounds = await browser.run(() => tester.all('Antennenmonster')[0].wounds);
+  check('it leaves a monster alone as long as she does', wounds === 0, `${wounds} wounds`);
+  await browser.press('KeyE');
+  // It bears three blows: her one blow is not enough
+  const isDown = await browser.playUntil(() => tester.all('Antennenmonster')[0].fallen !== null,
+    8);
+  check('after her blow it helps her: together they defeat the monster', isDown);
+  await browser.run(() => {
+    WAYS.antenna = tester.antennaWay;
+    player.hasSword = false;
+  });
+
   await browser.run(() => {
     const [rex] = tester.all('T-Rex');
     const { x, z } = tester.openPlaceNear(rex.x, rex.z, 12);

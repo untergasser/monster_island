@@ -94,7 +94,7 @@ const START_BAY = [START.x, START.z + 200, 130];         // the sea before the b
 const KINDS = [
   { name: 'Flammenwesen', build: buildFlame, count: 12, way: 'flame', speed: 5.5, lives: 3,
     seen: 340, dot: '#ff8a1f', body: 0.5 },
-  { name: 'Blattmonster', build: buildLeaf, count: 18, way: 'leaf', speed: 1.3, lives: 3,
+  { name: 'Blattmonster', build: buildLeaf, count: 16, way: 'leaf', speed: 1.3, lives: 3,
     seen: 240, dot: '#6fbf4a', body: 0.35 },
   { name: 'Blitzmensch', build: buildLightningMan, count: 5, way: 'storm', speed: 3.5, lives: 3,
     seen: 380, dot: '#ffd92e', body: 0.5 },
@@ -122,8 +122,8 @@ const KINDS = [
     dot: '#e02a2a', lives: 3, body: 0.45 },
   { name: 'Fledermaus', build: buildBat, count: 12, way: 'caveFly', speed: 3.5, seen: 130,
     dot: '#2a2630', lives: 1, isAnimal: true, middle: 0, widest: 0.15 },
-  { name: 'Flugsaurier', build: buildPterosaur, count: 10, way: 'pterosaur', speed: 11,
-    height: 60, home: onMeadow, radius: 150, seen: 1100, dot: '#f08a2a', lives: 3,
+  { name: 'Flugsaurier', build: buildPterosaur, count: 16, way: 'pterosaur', speed: 11,
+    height: 80, home: onMeadow, radius: 150, seen: 1100, dot: '#f08a2a', lives: 3,
     isAnimal: true, widest: 0.4 },
   { name: 'Rumpelvogel', build: buildFlameBird, count: 8, way: 'fly', speed: 6, height: 24,
     home: onLand, radius: 60, seen: 400, dot: '#e8262d', lives: 3, widest: 0.35 },
@@ -152,7 +152,7 @@ const KINDS = [
     count: 24, way: 'stay', home: inShallowSea, apart: 35, seen: 200, dot: null },
   { name: 'Seerose', build: buildWaterLily, count: 14, way: 'stay', home: inLake, floats: true,
     area: [LAKES[1].x, LAKES[1].z, LAKES[1].radius * 1.2], apart: 10, seen: 260, dot: null },
-  { name: 'Schwert', build: buildSword, count: 12, way: 'item', size: 1.4, seen: 260,
+  { name: 'Schwert', build: buildSword, count: 6, way: 'item', size: 1.4, seen: 260,
     dot: '#ffd92e', isThing: true },
   { name: 'Schwert in der Vitrine', build: buildSwordCase, count: 1, way: 'case', seen: 60,
     dot: null, at: swordCaseSpot, isSolid: true },
@@ -1124,7 +1124,7 @@ function moveCreatures(seconds, time, frame) {
 
 /** Dots for the map: creatures near the player, and always the boss, the boats, the swords and the
     airplane, unless she sits in it. While she flies, also all Flugsaurier, so that she finds
-    them. */
+    them. In the hard game it shows no monsters, only things and horses. */
 function creatureDots() {
   const dots = [];
   for (const creature of creatures) {
@@ -1134,7 +1134,9 @@ function creatureDots() {
       && creature !== player.plane;
     const isWanted = kind.way === 'pterosaur' && player.plane !== null;
     const isShown = distance < 400 || kind.isBoss || kind.isThing || isWanted;
-    if (kind.dot !== null && isThere && isShown) {
+    const isMonster = !kind.isThing && kind.way !== 'horse';
+    const isSecret = game.difficulty === 'hard' && isMonster;
+    if (kind.dot !== null && isThere && isShown && !isSecret) {
       dots.push({ x: creature.x, z: creature.z, color: kind.dot, isBig: kind.isBoss === true,
         isPlane: kind.way === 'plane', isSword: kind.way === 'item', heading: creature.heading });
     }

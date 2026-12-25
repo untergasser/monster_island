@@ -29,10 +29,11 @@ liegen im Ordner [scan](scan).
   Bergen Schneestürme.
 - **Reiten, rudern, tauchen, fliegen:** Pferde lassen dich sofort aufsteigen, ein T-Rex erst, wenn
   du ihm Fleisch zugeworfen hast. Boote liegen an den Ufern, das Flugzeug steht neben dem Start.
-- **Dich wehren:** Mit einem Schwert, die Karte zeigt, wo welche sind. Oder mit Meerschweinchen,
-  die für dich kämpfen, wenn du sie mit Löwenzahn fütterst.
-- **Meerschweinchen retten:** Flugsaurier tragen sie in ihre Nester auf den Gipfeln. Triffst du
-  einen vom Flugzeug aus, lässt er sein Meerschweinchen los. Deine eigenen fliegen mit dir mit.
+- **Dich wehren:** Mit einem Schwert, die Karte zeigt, wo welche sind. Und mit Meerschweinchen:
+  Fütterst du sie mit Löwenzahn, helfen sie dir, wenn du ein Monster angreifst.
+- **Meerschweinchen retten:** Flugsaurier tragen sie in ihre Nester auf den Gipfeln und auf den
+  Felstürmen im Dschungel. Triffst du einen vom Flugzeug aus, lässt er sein Meerschweinchen los.
+  Deine eigenen fliegen mit dir mit.
 
 | ![Der Bossdrache fliegt um den Vulkan](pictures/dragon.jpg) | ![Ein Dunkeldino in der Kristallhöhle](pictures/crystal.jpg) |
 | :---: | :---: |
@@ -53,7 +54,14 @@ liegen im Ordner [scan](scan).
 | Fleisch werfen | `F` | X | oberer Knopf | brauner Knopf |
 | Große Karte | `M` | Select | Select | auf die Karte tippen |
 | Pause | `P` | Start | Start | Knopf oben links |
-| Hilfe | `H` | in der Pause: X | in der Pause: oberer Knopf | in der Pause: „Hilfe“ |
+| Hilfe | `H` | am Start und in der Pause: X | am Start und in der Pause: oberer Knopf | am Start und in der Pause: „Hilfe“ |
+| Ton aus und an | `T` | in der Pause: A | in der Pause: rechter Knopf | in der Pause: „Ton ausschalten“ |
+
+**Am Start** wählst du leicht, mittel oder schwer: mit Maus oder Finger, am Controller mit links
+und rechts. Bei „Leicht“ passiert dir nichts, bei „Schwer“ kostet jeder Treffer ein Herz, und die
+Karte zeigt keine Monster.
+
+Alles zur Bedienung steht auch im Spiel: `H` drücken oder auf „Hilfe“ tippen.
 
 **Im Flugzeug mit Tastatur oder Tablet:** Nach vorn gibst du Gas, zur Seite fliegst du Kurven. Ist
 es schnell genug, steigt es, solange du die Taste zum Springen festhältst. Es sinkt mit der

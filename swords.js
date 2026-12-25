@@ -1,9 +1,9 @@
 /*
- * The swords. They float at places that one finds: near the start, in front of every cave, at the
- * lakes and the lagoon, in the desert, at the jungle, at the foot of the volcano and on the high
- * plateau. The map shows them all. She takes one by walking into it. One more is in a glass case at
- * the end of the crystal cave: when she stands before it, the case opens. Where a sword was taken
- * there is a new one after some minutes.
+ * The swords. There are only a few, floating at places that one finds: near the start, at the
+ * Großer See and the lagoon, in the desert, at the foot of the volcano and on the high plateau.
+ * The map shows them all. She takes one by walking into it. One more is in a glass case at the end
+ * of the crystal cave: when she stands before it, the case opens. Where a sword was taken there is
+ * a new one after some minutes. In the hard game there is none near the start.
  */
 'use strict';
 
@@ -11,16 +11,14 @@ const SWORD_BACK = 120;           // seconds until there is a new sword at a pla
 const SWORD_REACH = 1.4;          // meters: so near she takes a sword
 const CASE_REACH = 1.9;           // the glass case is wider
 
-/** Near these places floats a sword, [x, z], and one more in front of every cave. */
+/** Near these places floats a sword, [x, z]. The first one is not there in the hard game. KINDS
+    in creatures.js counts one sword for each place. */
 const SWORD_PLACES = [
   [START.x - 7, START.z - 24],                           // the meadow at the start
   [LAKES[1].x - 30, LAKES[1].z + 215],                   // the south shore of the Großer See
   [LAGOON.x - 125, LAGOON.z - 10],                       // the lagoon
-  [JUNGLE.x - 300, JUNGLE.z + 330],                      // the jungle, on the side of the start
   [DESERT.x + 300, DESERT.z + 170],                      // the desert, on the side of the start
-  [DESERT.x - 20, DESERT.z - 10],                        // the desert between the table mountains
   [VOLCANO.x + 330, VOLCANO.z + 480],                    // the foot of the volcano
-  [LAKES[0].x - 150, LAKES[0].z + 60],                   // the Bergsee
   [HIGHLAND.x - 40, HIGHLAND.z + 40],                    // the high plateau
 ];
 
@@ -40,22 +38,15 @@ function freePlaceNear(x, z) {
   return null;
 }
 
-/** Puts the sword with this number at its place. false if there is none for it. */
+/** Puts the sword with this number at its place. false if there is no free place there. */
 function placeSword(creature, number) {
-  let [x, z] = SWORD_PLACES[number] ?? [];
-  const cave = CAVES[number - SWORD_PLACES.length];
-  if (cave !== undefined) {
-    // In front of the entrance, on the side of the flat place
-    const door = doorOf(cave);
-    const [entranceX, entranceZ] = cave.points[0];
-    x = door.x + (door.x - entranceX) + (door.z - entranceZ) * 0.7;
-    z = door.z + (door.z - entranceZ) - (door.x - entranceX) * 0.7;
-  }
-  const place = x === undefined ? null : freePlaceNear(x, z);
+  const [x, z] = SWORD_PLACES[number];
+  const place = freePlaceNear(x, z);
   if (place === null) {
     return false;
   }
-  Object.assign(creature, { x: place.x, z: place.z, homeX: place.x, homeZ: place.z });
+  Object.assign(creature, { x: place.x, z: place.z, homeX: place.x, homeZ: place.z,
+    isAtStart: number === 0 });
   return true;
 }
 
@@ -77,17 +68,19 @@ function takeSword(creature, time) {
     creature.isTaken = false;
   }
   const isCased = creature.kind.way === 'case';
+  const isLeftOut = creature.isAtStart === true && game.difficulty === 'hard';
   const distance = Math.hypot(creature.x - player.x, creature.z - player.z);
   const isNear = distance < (isCased ? CASE_REACH : SWORD_REACH)
     && Math.abs(creature.y - player.y) < 3;
-  if (isNear && !creature.isTaken && !player.hasSword && isPlayerThere()) {
+  if (isNear && !creature.isTaken && !isLeftOut && !player.hasSword && isPlayerThere()) {
     player.hasSword = true;
+    playFanfare();                                                            // see sounds.js
     Object.assign(creature, { isTaken: true, swordBack: time + SWORD_BACK });
     tellWhatToPress('Ein Schwert! E oder Klick: zuschlagen',
       'Ein Schwert! Grauer Knopf: zuschlagen',
       `Ein Schwert! ${gamepad.strikeButton}: zuschlagen`);
   }
-  creature.isHidden = creature.isTaken === true && !isCased;
+  creature.isHidden = isLeftOut || (creature.isTaken === true && !isCased);
 }
 
 /** For every picture: all swords on the island. */

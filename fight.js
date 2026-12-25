@@ -34,6 +34,7 @@ function hurtCreature(creature, time, isByHer = false) {
   creature.hurtAt = time;
   const { x, y, z } = middleOf(creature);
   addSparks('claw', x, y, z, 9, 1.8);
+  cryOut(creature);                                                           // see voices.js
   if (creature.wounds < lives) {
     return;
   }
@@ -199,6 +200,7 @@ function moveStrike(time) {
   }
   player.hasStruck = true;
   if (player.caught !== null) {
+    askPetsForHelp(player.caught, time);       // see guinea.js
     cutPlant(time);                            // from inside, see plant.js
     return;
   }
@@ -206,6 +208,7 @@ function moveStrike(time) {
     const isNear = distanceToBody(creature, player.x, player.z) < STRIKE_REACH;
     if (isNear && canStrike(creature) && isInFront(nearBody.x, nearBody.z)) {
       hurtCreature(creature, time, true);
+      askPetsForHelp(creature, time);
     }
   }
   for (const flower of dandelions.userData.list) {

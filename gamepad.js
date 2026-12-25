@@ -39,7 +39,7 @@ const PAD_BUTTONS = {
 const gamepad = {
   held: new Set(), fresh: new Set(), forward: 0, right: 0, turn: 0, tilt: 0, wantsBehind: false,
   wayKeys: '', pushes: 0, isInUse: false, jumpButton: '', strikeButton: '', throwButton: '',
-  runButton: '',
+  runButton: '', menuSide: 0,             // to which side the cross was pushed in the introduction
 };
 
 /** For looking around with R and the cross, see lookWithCross(). push: where the cross is pushed,
@@ -153,10 +153,19 @@ function readGamepads() {
     move her any more. */
 function useGamepadMenus(seconds) {
   const { fresh } = gamepad;
-  if (!game.isRunning) {
+  if (!game.isRunning && !game.isPaused) {                    // the start screen, without the help
     byId('intro').scrollTop -= gamepad.forward * PAD_SCROLL * seconds;
+    // Pushed to the left or right: an easier or a harder game, once for every push
+    const side = Math.sign(Math.round(gamepad.right));
+    if (side !== 0 && side !== gamepad.menuSide) {
+      stepLevel(side);                                  // see game.js
+    }
+    gamepad.menuSide = side;
     if (fresh.has('jump') || fresh.has('pause')) {
       byId('start').click();
+      fresh.clear();
+    } else if (fresh.has('throw')) {
+      pauseGame(true);                                        // the help, see game.js
       fresh.clear();
     }
     return;
@@ -176,6 +185,8 @@ function useGamepadMenus(seconds) {
     resumeGame();
   } else if (fresh.has('throw')) {
     pauseGame(true);
+  } else if (fresh.has('strike')) {
+    toggleSound();                                                            // see sounds.js
   }
   fresh.clear();
 }

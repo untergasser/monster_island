@@ -83,6 +83,8 @@ is Three.js (`three.js`, copied from animal_valley).
 - Nobody walks through a monster. Monsters follow her only for a while and within their area.
 - She takes a sword by walking into it. Swords are at places that one finds, the map shows them
   (swords.js). Meat that she has thrown she can pick up again.
+- Since 2026-12-25 there are only a few swords (six and the one in the glass case), and in the hard
+  game none near the start.
 - She can ride horses at any time and a T-Rex when it is tame (ride.js).
 - Boats lie at the lakes and the sea (boats.js). The Sepia has no boat, it attacks boats that come
   too near. Tinti comes to her in the sea and squirts ink into her face: the screen is black for
@@ -97,6 +99,18 @@ is Three.js (`three.js`, copied from animal_valley).
 - At most seven guinea pigs follow her. They run behind her as a group and never overlap.
 - The Antennenmonster throws its claws like small daggers. The Puschel has no feet. No stone and
   no tree hangs in the air.
+- Since 2026-12-25 one chooses at the start: easy (nothing hurts), medium or hard (every hit costs
+  a heart, and the map shows no monsters, only things and horses).
+- The help (H, also on the start screen) shows every control of every device at once.
+- Her guinea pigs attack only after she has attacked.
+- The leaf monsters live on a few very tall trees and attack who comes near one.
+- After the Dunkeldino's whip she faces it, flies back first and never ends up in a wall.
+- Storms are rare, weather does not follow day and night, the night is short (80 s). No rain in
+  the desert, more in the jungle, snow where the island is snowy.
+- In an eruption lava also runs down the flanks, then cools and sinks into the ground.
+- Flugsaurier also hunt up to the start meadow, and their attacks are spread over the island.
+- All sounds are made in the browser (sounds.js, voices.js): no recordings, nothing that somebody
+  has rights to. One hears where one is, and it must not get on anyone's nerves.
 
 ## Checks after every change
 
@@ -111,11 +125,12 @@ $LIMIT node tools/test.js     # plays the game: controls, monsters, fights, boat
 $LIMIT node tools/measure.js  # after changes of the island, plants or figures
 ```
 
-The tests do not see how it looks. Therefore also in the browser, by double-click and via a local
-web server: introduction, walking, running, jumping, swimming in the sea, a lake and the river,
-bumping into a tree and a rock, looking around while walking, a cave, the high plateau, striking
-with the sword, riding a horse, rowing a boat, starting, flying a curve, firing and landing with the
-airplane, an eruption (`volcano.userData.nextEruption = 0`), the map (click and M), pause and help
-(P, Esc, H), touch with its pause button, a wide, a tall and a narrow window, rain, a thunderstorm
-and the night (`setWeather('storm')`, `setDayTime('night')`). The console must stay empty. In the
-console, `player`, `view`, `creatures`, `volcano`, `weather` and `game` can be changed.
+The tests neither see how it looks nor hear it. Therefore also in the browser, by double-click
+and via a local web server: introduction, walking, running, jumping, swimming in the sea, a lake
+and the river, bumping into a tree and a rock, looking around while walking, a cave, the high
+plateau, striking with the sword, riding a horse, rowing a boat, starting, flying a curve, firing
+and landing with the airplane, an eruption (`volcano.userData.nextEruption = 0`), the map (click
+and M), pause and help (P, Esc, H), the sound and T, touch with its pause button, a wide, a tall
+and a narrow window, rain, a thunderstorm and the night (`setWeather('storm')`,
+`setDayTime('night')`). The console must stay empty. In the console, `player`, `view`,
+`creatures`, `volcano`, `weather` and `game` can be changed.

@@ -38,7 +38,7 @@ scatterMeat();
 scatterDandelions();
 
 const game = { isRunning: false, isPaused: false, time: 0, frame: 0, caveLight: 0, farSight: 0,
-  lastCave: null };
+  lastCave: null, difficulty: 'medium' };       // or 'easy' or 'hard', see hitPlayer() in player.js
 
 function fitToWindow() {
   const { innerWidth, innerHeight } = window;
@@ -72,24 +72,24 @@ function lightTheWorld(seconds) {
   const night = 1 - data.daylight;
   // The haze: light blue, reddish at dusk, grey in the rain, dark blue at night
   scene.fog.color.copy(DAY_HAZE).lerp(DUSK_HAZE, data.dusk * 0.5)
-    .lerp(RAIN_HAZE, data.wetness * 0.85).lerp(NIGHT_HAZE, night);
+    .lerp(RAIN_HAZE, data.clouds * 0.85).lerp(NIGHT_HAZE, night);
   // From the airplane one sees farther, the higher the more
   const farSight = player.plane === null ? 0 : smoothstep(40, 350, player.y);
   game.farSight = lerp(game.farSight, farSight, Math.min(1, seconds * 1.5));
-  scene.fog.density = lerp(0.00105, 0.0018, data.wetness) * (1 - 0.5 * game.farSight);
+  scene.fog.density = lerp(0.00105, 0.0018, data.clouds) * (1 - 0.5 * game.farSight);
   hazeInStorm(scene.fog, data.daylight);                // see storms.js
   hazeUnderWater(scene.fog, data.daylight);             // see dive.js
   // The sun by day and the moon at night are the same light
   sunLight.color.copy(SUN_COLOR).lerp(DUSK_COLOR, data.dusk).lerp(MOON_COLOR, night);
   sunLight.position.copy(night > 0.5 ? MOON_PLACE : SUN_PLACE);
-  const outside = lerp(2.2, 0.45, night) * (1 - 0.55 * data.wetness - 0.2 * data.darkness)
+  const outside = lerp(2.2, 0.45, night) * (1 - 0.55 * data.clouds - 0.2 * data.darkness)
     * (1 - 0.6 * landStorm.here);
   sunLight.intensity = outside * (1 - game.caveLight * 0.92);
   skyLight.color.copy(SKY_COLOR).lerp(NIGHT_SKY_COLOR, night);
-  skyLight.intensity = (lerp(1.5, 0.5, night) * (1 - 0.3 * data.wetness) + 2.5 * data.flash)
+  skyLight.intensity = (lerp(1.5, 0.5, night) * (1 - 0.3 * data.clouds) + 2.5 * data.flash)
     * (1 - game.caveLight * 0.75);
   // The trees throw shadows, less in the rain and at night
-  shade.place.value.z = (1 - 0.6 * data.wetness) * (1 - 0.7 * night) * (1 - landStorm.here);
+  shade.place.value.z = (1 - 0.6 * data.clouds) * (1 - 0.7 * night) * (1 - landStorm.here);
   // The lantern shines in caves, and a little outside at night
   lantern.intensity = 7 * game.caveLight + 4 * night * (1 - game.caveLight);
   // The light is a little in front of her and above her head
@@ -100,13 +100,13 @@ function lightTheWorld(seconds) {
   // The sky and the water know about it too
   const skyUniforms = sky.material.uniforms;
   skyUniforms.horizon.value.copy(scene.fog.color).convertLinearToSRGB();
-  skyUniforms.grey.value = Math.max(data.wetness * 0.9, landStorm.here);
+  skyUniforms.grey.value = Math.max(data.clouds * 0.9, landStorm.here);
   skyUniforms.flash.value = data.flash;
   skyUniforms.night.value = night;
   const waterUniforms = water.userData.uniforms;
   waterUniforms.fogColor.value.copy(scene.fog.color).convertLinearToSRGB();
   waterUniforms.fogDensity.value = scene.fog.density;
-  waterUniforms.light.value = lerp(1, 0.2, night) * (1 - 0.3 * data.wetness) + 0.3 * data.flash;
+  waterUniforms.light.value = lerp(1, 0.2, night) * (1 - 0.3 * data.clouds) + 0.3 * data.flash;
   waterUniforms.sun.value.copy(night > 0.5 ? skyUniforms.moon.value : skyUniforms.sun.value);
   skyUniforms.drift.value = game.time * 0.0006;
   const name = player.cave === null ? null : player.cave.cave.name;
@@ -196,6 +196,7 @@ function drawFrame(seconds) {
   updateGround(ground, camera.position);
   showCaves(caves, camera.position);
   moveNature(nature, seconds, camera.position, flightHeight() > GRASS_SEEN);
+  moveSounds();
   if (game.frame % 6 === 0) {
     drawMap(creatureDots());
   }
@@ -209,6 +210,9 @@ function loop(now) {
   const seconds = clamp((now - lastTime) / 1000, 0, 0.1);
   lastTime = now;
   readGamepads();
+  if (gamepad.fresh.size > 0) {
+    wakeSound();                 // if the browser already allows it, see sounds.js
+  }
   useGamepadMenus(seconds);
   if (game.isPaused) {
     readCommand(0);              // what is pressed or dragged during the pause does not count
@@ -225,6 +229,27 @@ byId('start').addEventListener('click', () => {
   game.isRunning = true;
 });
 
+/** The buttons of the introduction for how hard the game is: easy, medium and hard. */
+const levelButtons = [...byId('levels').querySelectorAll('button')];
+
+function chooseLevel(level) {
+  game.difficulty = level;
+  for (const button of levelButtons) {
+    button.setAttribute('aria-pressed', button.dataset.level === level);
+  }
+}
+
+/** One step to an easier game (-1) or to a harder one (1). */
+function stepLevel(side) {
+  const now = levelButtons.findIndex((button) => button.dataset.level === game.difficulty);
+  const next = clamp(now + side, 0, levelButtons.length - 1);
+  chooseLevel(levelButtons[next].dataset.level);
+}
+
+for (const button of levelButtons) {
+  button.addEventListener('click', () => chooseLevel(button.dataset.level));
+}
+
 /** The map large or small, and drawn at once. */
 function switchMap() {
   toggleMap();
@@ -233,10 +258,13 @@ function switchMap() {
 byId('map').addEventListener('click', switchMap);
 
 /** The game stands still: time, monsters, weather and volcano. On top the pause, or the help
-    page that explains the controls. */
+    page that explains the controls. On the start screen the help takes its place. */
 function pauseGame(withHelp) {
   game.isPaused = true;
   byId('paused').hidden = false;
+  if (!game.isRunning) {
+    byId('intro').hidden = true;
+  }
   byId('pausedTitle').textContent = withHelp ? 'Hilfe' : 'Pause';
   byId('helpText').hidden = !withHelp;
   byId('pauseHint').hidden = withHelp;
@@ -244,17 +272,26 @@ function pauseGame(withHelp) {
   const panel = byId('paused').firstElementChild;
   panel.classList.toggle('wide', withHelp);
   panel.scrollTop = 0;                                  // the help from its beginning
+  byId('resume').textContent = game.isRunning ? 'Weiterspielen' : 'Zurück';
   byId('resume').focus({ preventScroll: true });
+  restSound();                                          // see sounds.js
 }
 
 function resumeGame() {
   game.isPaused = false;
   byId('paused').hidden = true;
+  if (!game.isRunning) {
+    byId('intro').hidden = false;                       // back to the start screen
+  }
+  wakeSound();
 }
 
-/** P or Esc: pause and on again. H: the help, again H: on again. M: the map. */
+/** P or Esc: pause and on again. H: the help, again H: on again. M: the map. T: sound off and
+    on again. On the start screen there are only the help and the sound. */
 function useGameKey(event) {
-  if (!game.isRunning || event.repeat) {
+  // On the start screen P and Esc only close the help again
+  const isForStart = event.code === 'KeyH' || event.code === 'KeyT' || game.isPaused;
+  if (event.repeat || (!game.isRunning && !isForStart)) {
     return;
   }
   const isHelpShown = game.isPaused && !byId('helpText').hidden;
@@ -272,12 +309,20 @@ function useGameKey(event) {
     }
   } else if (event.code === 'KeyM' && !game.isPaused) {
     switchMap();
+  } else if (event.code === 'KeyT') {
+    toggleSound();
+    if (!game.isPaused) {
+      showPlaceName(audio.isOff ? 'Ton aus' : 'Ton an');
+    }
   }
 }
 window.addEventListener('keydown', useGameKey);
 byId('pause').addEventListener('click', () => pauseGame(false));
 byId('resume').addEventListener('click', resumeGame);
 byId('help').addEventListener('click', () => pauseGame(true));
+byId('startHelp').addEventListener('click', () => pauseGame(true));
+byId('sound').addEventListener('click', toggleSound);
+listenForSound();                                               // see sounds.js
 
 listenToControls(byId('view'));
 listenToGamepads();

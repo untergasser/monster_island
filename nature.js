@@ -25,7 +25,8 @@ function isFree(x, z) {
       }
     }
   }
-  const isAtNest = nestPeaks.some((nest) => Math.hypot(x - nest.x, z - nest.z) < 10);
+  const isAtNest = nestPeaks.some((nest) =>
+    Math.hypot(x - nest.x, z - nest.z) < (nest.room ?? 10));
   const isAtPyramid = Math.max(Math.abs(x - PYRAMID.x), Math.abs(z - PYRAMID.z))
     < PYRAMID.half + 12;
   return outsideOfBox(x, z, START_FIELD, 30) > 0 && !isInFlightWay(x, z) && !isAtNest
@@ -183,7 +184,7 @@ function findPlaces() {
       const turn = random() * Math.PI * 2;
       const shade = 0.85 + random() * 0.3;
       const height = groundHeight(x, z);
-      if (height < -7 || !isFree(x, z)) {
+      if (height < -7 || !isFree(x, z) || isUnderGiantTree(x, z)) {
         continue;
       }
       const kind = chooseKind(x, z, height, chance);
@@ -201,6 +202,9 @@ function findPlaces() {
     }
   }
   places.boulder.push(...findEntranceRocks());
+  places.crag.push(...findTowerRocks());
+  places.giantTree = GIANT_TREES.map(({ x, z, turn }) => ({ kind: 'giantTree', x, z,
+    y: groundHeight(x, z) - 0.2, turn, lean: 0, size: [1, 1, 1], shade: 1, tint: null }));
   return places;
 }
 
@@ -253,6 +257,16 @@ function findEntranceRocks() {
     }
   }
   return things;
+}
+
+
+/** The rock towers in the jungle on which some nests of the Flugsaurier sit (pterosaur.js). */
+function findTowerRocks() {
+  return JUNGLE_NESTS.flatMap(([x, z], tower) => TOWER_ROCKS.map(([height, size], k) => {
+    const y = groundHeight(x, z) + height;
+    return { x, z, y, turn: 2 * tower + 1.3 * k, lean: 0, size: [size, size, size], shade: 0.95,
+      tint: rockColorAt(x, z, y, placeColor).toArray(), isOverhead: k > 0 };
+  }));
 }
 
 
@@ -352,6 +366,9 @@ function columnSize(crowd, thing) {
   if (crowd === 'palm') {
     return [0.35 * wide, 7 * tall];
   }
+  if (crowd === 'giantTree') {
+    return [GIANT_TRUNK, GIANT_TRUNK_TOP];                     // see giants.js
+  }
   return [0.6 * wide, 0.9 * tall];                             // a bush
 }
 
@@ -426,10 +443,11 @@ function makeCopies(shape, material, count) {
 /** Things of one kind. Near the camera they are drawn with the detailed shape near, farther away
     with the simple shape far, in squares x squares parts of the island, and in the distance with
     the shape distant, if there is one. near can be null. Parts farther away than reach are not
-    drawn at all. */
+    drawn at all. keepsAll: they are never thinned out in the distance. */
 function makeCrowd(group, things, [near, far, distant = far],
-  { name, nearDistance, squares, reach = Infinity, colorOf }) {
-  const crowd = { name, things, nearDistance, reach, parts: [], nearCopies: null, far, distant };
+  { name, nearDistance, squares, reach = Infinity, colorOf, keepsAll = false }) {
+  const crowd = { name, things, nearDistance, reach, parts: [], nearCopies: null, far, distant,
+    keepsAll };
   crowd.matrices = new Float32Array(things.length * 16);
   crowd.colors = new Float32Array(things.length * 3);
   things.forEach((thing, i) => {
@@ -562,7 +580,7 @@ function showFarParts(crowd, place) {
     const { copies } = part;
     const sphere = copies.boundingSphere;
     const distance = sphere.center.distanceTo(place) - sphere.radius;
-    const share = shareShown(distance);
+    const share = crowd.keepsAll ? 1 : shareShown(distance);
     if (part.isAllFar && share !== part.share) {
       thinPart(crowd, part, share);
     }
@@ -840,9 +858,11 @@ function showCover({ copies, count }) {
 // ----- Lava -----
 
 /** Lava: dark plates of crust drift on the melt, between them it glows. At the edge of a pool,
-    where cooling goes from 0 to 1, it is cold. */
-function makeLavaMaterial() {
+    where cooling goes from 0 to 1, it is cold. liftsFar: far away, where the ground is drawn with
+    large triangles, it is lifted, so that it does not sink into them. */
+function makeLavaMaterial(liftsFar = false) {
   const material = new THREE.MeshBasicMaterial();
+  material.customProgramCacheKey = () => `lava ${liftsFar}`;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.fireTime = fireTime;
     shader.uniforms.rockPicture = { value: ROCK_PICTURE };
@@ -853,6 +873,11 @@ function makeLavaMaterial() {
         void main() {
           lavaCooling = cooling;
           lavaSpot = position.xz;`);
+    if (liftsFar) {
+      shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>',
+        `#include <begin_vertex>
+        transformed.y += max(0.0, distance(position.xz, cameraPosition.xz) - 240.0) * 0.006;`);
+    }
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', `uniform float fireTime;
         uniform sampler2D rockPicture;
@@ -1003,6 +1028,8 @@ function buildNature() {
       { nearDistance: 160, squares: 4, reach: 2200 }),
     makeCrowd(group, CRYSTALS, [null, { shape: buildCrystal(), material: GLOW_MATERIAL }],
       { name: 'crystals', squares: 4, reach: 200, colorOf: crystalColor }),
+    crowd('giantTree', [buildGiantTree(NEAR), buildGiantTree(FAR)].map((shape) => ({ shape,
+      material: GIANT_MATERIAL })), { nearDistance: 160, squares: 1, keepsAll: true }),
   ];
   const covers = COVER_KINDS.map((kind) => makeCover(group, kind));
   group.add(buildLava());

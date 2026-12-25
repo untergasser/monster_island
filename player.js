@@ -15,9 +15,10 @@ const SWIM_DEPTH = 1.05;      // in deeper water she swims, her head above the s
 const STEEPEST = 1.25;        // she cannot walk up slopes that rise more than this per meter
 const SEA_LIMIT = 2050;       // farther from the middle of the island the sea pushes her back
 const BODY_RADIUS = 0.35;     // she keeps so far away from trees, stones and creatures
+const WALL_ROOM = 0.8;        // meters: at least so far from a wall she ends up after a whip
 /** How many hits of a kind cost one heart, and how many seconds a hit is remembered:
     fireballs, acid, lightning of the Blitzmenschen (never forgotten), lightning and lava of the
-    Bossdrache. */
+    Bossdrache. This is the medium game, see hitPlayer() for the easy and the hard one. */
 const HIT_RULES = {
   fire: { hits: 3, memory: 30 }, acid: { hits: 2, memory: 30 },
   lightning: { hits: 2, memory: Infinity }, dragonBolt: { hits: 2, memory: 30 },
@@ -206,43 +207,105 @@ function flingPlayer(speedX, speedZ, costsHeart = true) {
   if (player.riding !== null) {
     mountOrDismount();                  // first down from what she rides
   }
-  player.flung = { speedX, speedZ, costsHeart };
+  // safe: the last place of her way where she does not stick in a wall, see leaveWall()
+  player.flung = { speedX, speedZ, costsHeart, safe: { x: player.x, z: player.z } };
   player.fallSpeed = 6;
   player.isOnGround = false;
   player.speed = 0;
+}
+
+/** Is a wall so near to her at x, y, z: the wall of a cave, or a slope that is as high? */
+function isAtWall(x, y, z) {
+  for (let k = 0; k < 8; k += 1) {
+    const angle = (k / 8) * Math.PI * 2;
+    const besideX = x + Math.sin(angle) * WALL_ROOM;
+    const besideZ = z + Math.cos(angle) * WALL_ROOM;
+    const inCave = player.cave === null ? null : findInCave(besideX, besideZ);
+    if (inCave === null) {
+      if (groundHeight(besideX, besideZ) > y + 0.9) {
+        return true;
+      }
+    } else if (wallShare(inCave, besideX, besideZ, Math.max(0, y - inCave.floor) + 1) > 1) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** A short piece of her flight. She does not get into anything solid or into a slope: then she
+    stays where she was, and this is a crash. Returns true for a crash. */
+function flyPiece(stepX, stepZ) {
+  const before = { x: player.x, z: player.z };
+  stepAlong(stepX, stepZ);
+  keepInsideCave();
+  pushOutOfCreatures(player, BODY_RADIUS);
+  let isCrash = pushOutOfObstacles(player, BODY_RADIUS).isHit;
+  const ground = floorAt(player.x, player.y + 0.5, player.z);
+  if (ground.height > player.y + 0.8 || hasGotInto(before)) {
+    Object.assign(player, before);
+    isCrash = true;
+  }
+  player.cave = floorAt(player.x, player.y + 0.5, player.z).cave;
+  return isCrash;
+}
+
+/** At the end of her flight she must not stick in a wall: else she is at the last free place of
+    her way, as if she had bounced off. */
+function leaveWall(safe) {
+  // She may still be in the air: what counts is where she comes down
+  const below = floorAt(player.x, player.y + 0.5, player.z).height;
+  if (!isAtWall(player.x, below, player.z)) {
+    return;
+  }
+  Object.assign(player, safe);
+  const ground = floorAt(player.x, player.y + 0.5, player.z);
+  Object.assign(player, { y: ground.height, cave: ground.cave, fallSpeed: 0, isOnGround: true });
 }
 
 /** Flying after a whip. She crashes into a tree, a stone, the wall of a cave or onto the
     ground, and that costs a heart. Into water she falls softly. */
 function flyAfterWhip(seconds) {
   const { flung } = player;
+  if (flung.face !== undefined) {
+    // From the blow of a Dunkeldino on she looks back at where it struck, see dino.js
+    player.heading = Math.atan2(flung.face.x - player.x, flung.face.z - player.z);
+  }
+  const stepX = flung.speedX * seconds;
+  const stepZ = flung.speedZ * seconds;
+  const wanted = Math.hypot(stepX, stepZ);
   const fromX = player.x;
   const fromZ = player.z;
-  stepAlong(flung.speedX * seconds, flung.speedZ * seconds);
-  keepInsideCave();
-  const wanted = Math.hypot(flung.speedX, flung.speedZ) * seconds;
-  const moved = Math.hypot(player.x - fromX, player.z - fromZ);
-  let isCrash = moved < wanted * 0.5;
-  pushOutOfCreatures(player, BODY_RADIUS);
-  if (pushOutOfObstacles(player, BODY_RADIUS).isHit) {
-    isCrash = true;
+  // In short pieces, so that she does not fly through anything
+  const pieces = Math.max(1, Math.ceil(wanted / 0.2));
+  let isCrash = false;
+  for (let k = 0; k < pieces && !isCrash; k += 1) {
+    isCrash = flyPiece(stepX / pieces, stepZ / pieces);
+    const floor = floorAt(player.x, player.y + 0.5, player.z).height;
+    if (!isAtWall(player.x, floor, player.z)) {
+      flung.safe = { x: player.x, z: player.z };
+    }
   }
+  const moved = Math.hypot(player.x - fromX, player.z - fromZ);
+  isCrash ||= moved < wanted * 0.5;
   player.fallSpeed -= GRAVITY * seconds;
   player.y += player.fallSpeed * seconds;
   const ground = floorAt(player.x, player.y + 0.5, player.z);
   const isInWater = ground.cave === null && ground.height < waterLevel(player.x, player.z) - 0.5;
+  let isSoftLanding = false;
   if (player.y <= ground.height) {
     player.y = ground.height;
     isCrash = !isInWater;
-    if (isInWater) {
-      player.flung = null;
+    isSoftLanding = isInWater;
+  }
+  if (isCrash || isSoftLanding) {
+    player.flung = null;
+    leaveWall(flung.safe);
+    // In the hard game the blow counts even if she falls softly
+    if (flung.costsHeart && (isCrash || game.difficulty === 'hard')) {
+      hitPlayer(game.time, 'whip');
     }
   }
   if (isCrash) {
-    player.flung = null;
-    if (flung.costsHeart) {
-      hitPlayer(game.time, 'whip');
-    }
     player.dizzy = 0.8;
     player.fallSpeed = Math.min(player.fallSpeed, 0);
   }
@@ -328,7 +391,11 @@ function movePlayer(seconds, command, cameraAngle) {
   const steps = ground.cave === null ? stepsBelow(player.x, player.z) : -Infinity;   // pyramid.js
   const floor = Math.max(ground.height, steps, stoneBelow(player.x, player.y, player.z));
   const water = waterLevel(player.x, player.z);
+  const wasSwimming = player.isSwimming;
   player.isSwimming = floor < water - SWIM_DEPTH && player.cave === null;
+  if (player.isSwimming && !wasSwimming && lavaLevel(player.x, player.z) <= 0) {
+    playSplash(!player.isOnGround);                                           // see sounds.js
+  }
   if (player.isSwimming) {
     const isInLava = lavaLevel(player.x, player.z) > 0;       // it carries her along at once
     player.y = lerp(player.y, water - SWIM_DEPTH, isInLava ? 1 : Math.min(1, seconds * 4));
@@ -338,6 +405,7 @@ function movePlayer(seconds, command, cameraAngle) {
     if (wantsJump && player.isOnGround) {
       player.fallSpeed = JUMP_SPEED;
       player.isOnGround = false;
+      playJump();                                                             // see sounds.js
     }
     player.fallSpeed -= GRAVITY * seconds;
     const rise = player.fallSpeed * seconds;
@@ -363,20 +431,31 @@ function movePlayer(seconds, command, cameraAngle) {
   player.stride += player.speed * seconds;
 }
 
+/** So many hits of a kind cost one heart in the game that was chosen at the start. */
+function hitsForAHeart(type) {
+  if (game.difficulty === 'hard') {
+    return 1;
+  }
+  return HIT_RULES[type].hits;
+}
+
 /** Something hit her, a fireball, acid or lightning (type): she flinches, the hearts shake.
-    Some hits of the same type cost one heart, see HIT_RULES. Without hearts she falls asleep and
-    wakes up at the start, see fight.js. */
+    Some hits of the same type cost one heart, see HIT_RULES, in the hard game every hit, in the
+    easy game none. Without hearts she falls asleep and wakes up at the start, see fight.js. */
 function hitPlayer(time, type) {
   if (!isPlayerThere()) {
     return;
+  }
+  player.bumped = 0;
+  shakeHearts();
+  if (game.difficulty === 'easy') {
+    return;                                       // she survives everything
   }
   const rule = HIT_RULES[type];
   const recent = player.hits[type].filter((hit) => time - hit < rule.memory);
   recent.push(time);
   player.hits[type] = recent;
-  player.bumped = 0;
-  shakeHearts();
-  if (recent.length >= rule.hits) {
+  if (recent.length >= hitsForAHeart(type)) {
     player.hearts -= 1;
     player.hits[type] = [];
     showHearts();
@@ -512,8 +591,8 @@ function moveCamera(camera, seconds, command) {
   view.lift = lerp(view.lift, lift, Math.min(1, seconds * 3));
   const toCamera = cameraDirection(view.angle, Math.min(1.4, view.pitch + view.lift));
 
-  // Then closer, if a hill or the roof of a cave is still in between
-  const distance = freeDistance(target, toCamera, wanted);
+  // Then closer, if a hill, the roof of a cave or a giant tree is still in between
+  const distance = freeOfTrunks(target, toCamera, freeDistance(target, toCamera, wanted));
   if (distance < view.distance) {
     view.distance = distance;
   } else {
